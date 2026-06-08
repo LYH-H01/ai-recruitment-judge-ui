@@ -451,7 +451,7 @@ export default function CandidateDetail() {
         onCancel={() => setEditModalOpen(false)}
         footer={null}
         width={520}
-        destroyOnClose
+        destroyOnHidden
       >
         <Form
           form={editForm}

@@ -12,7 +12,31 @@
       "Bash(taskkill //F //PID 31096)",
       "Bash(python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload)",
       "Bash(curl -s http://localhost:5173/src/pages/Workspace.tsx)",
-      "Bash(findstr LISTENING)"
+      "Bash(findstr LISTENING)",
+      "Bash(python -c \"import sys,json; d=json.load\\(sys.stdin\\); print\\(f'Total: {d[\\\\\"total\\\\\"]}'\\); [print\\(f'  - {c[\\\\\"name\\\\\"]} \\({c[\\\\\"position_type\\\\\"]}\\)'\\) for c in d['items']]\")",
+      "Bash(touch d:/develop/ai-recruitment-judge/frontend/src/pages/Workspace.tsx && sleep 2 && echo \"touched\")",
+      "Bash(node -e \"try { require\\('@ant-design/icons/PaperClipOutlined'\\); console.log\\('PaperClipOutlined OK'\\); } catch\\(e\\) { console.log\\('PaperClipOutlined FAIL:', e.message\\); }\")",
+      "Bash(node -e \"try { require\\('@ant-design/icons/InboxOutlined'\\); console.log\\('InboxOutlined OK'\\); } catch\\(e\\) { console.log\\('InboxOutlined FAIL:', e.message\\); }\")",
+      "Bash(node -e \"try { require\\('@ant-design/icons/SendOutlined'\\); console.log\\('SendOutlined OK'\\); } catch\\(e\\) { console.log\\('SendOutlined FAIL:', e.message\\); }\")",
+      "Bash(curl -s -D - http://localhost:5173/)",
+      "Bash(curl -s http://localhost:8000/docs)",
+      "Bash(curl -s -X GET http://localhost:8000/api/v1/candidates/9/resumes -H \"accept: application/json\")",
+      "Bash(curl -s -X GET http://localhost:8000/api/v1/candidates/9/interviews -H \"accept: application/json\")",
+      "Bash(python -c \"import sys,json; d=json.load\\(sys.stdin\\); print\\(f'{len\\(d\\)} 面试记录'\\); [print\\(f'  - {i[\\\\\"round_name\\\\\"]}: {i[\\\\\"total_score\\\\\"]}分 \\(status={i[\\\\\"status\\\\\"]}\\)'\\) for i in d]\")",
+      "Bash(curl -s -X GET \"http://localhost:8000/api/v1/candidates/9/interviews\" -H \"accept: application/json\")",
+      "Bash(python -c ' *)",
+      "Bash(curl -s \"http://localhost:5173/api/v1/candidates?page=1&page_size=100\")",
+      "Bash(find d:/develop/ai-recruitment-judge/backend/app -type f -not -path '*/__pycache__/*' -not -path '*/\\\\.*')",
+      "Bash(curl -s http://172.16.105.103:8088/skills)",
+      "Bash(curl -s -H \"Accept: application/json\" http://172.16.105.103:8088/skills)",
+      "Bash(curl -s http://172.16.105.103:8088/api/skills)",
+      "Bash(curl -s http://172.16.105.103:8088/api)",
+      "Bash(curl -s -X POST http://172.16.105.103:8088/api/skills -H \"Content-Type: application/json\" -d '{}')",
+      "Bash(curl -s -X POST http://172.16.105.103:8088/api/skills -H \"Content-Type: application/json\" -d '{\"name\":\"_test_skill\",\"content\":\"---\\\\nname: _test_skill\\\\ndescription: test\\\\n---\\\\n\\\\n# Test Skill\\\\n\\\\nTesting\"}')",
+      "Bash(curl -s -X POST http://172.16.105.103:8088/api/skills -H \"Content-Type: application/json\" -d '{\"name\":\"_test_skill\",\"content\":\"\"}')"
+    ],
+    "additionalDirectories": [
+      "d:\\develop\\ai-recruitment-judge\\frontend\\src\\pages"
     ]
   }
 }

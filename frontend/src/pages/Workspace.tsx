@@ -51,7 +51,7 @@ export default function Workspace() {
   // Load candidates list
   useEffect(() => {
     setLoadingCandidates(true);
-    getCandidates({ page: 1, page_size: 200 })
+    getCandidates({ page: 1, page_size: 100 })
       .then((res) => setCandidates(res.items))
       .catch(() => message.error('加载候选人列表失败'))
       .finally(() => setLoadingCandidates(false));
@@ -164,7 +164,7 @@ export default function Workspace() {
       message.success('候选人创建成功');
       setCreateModalOpen(false);
       createForm.resetFields();
-      const res = await getCandidates({ page: 1, page_size: 200 });
+      const res = await getCandidates({ page: 1, page_size: 100 });
       setCandidates(res.items);
     } catch {
       message.error('创建失败');
@@ -531,7 +531,7 @@ export default function Workspace() {
         onCancel={() => setCreateModalOpen(false)}
         footer={null}
         width={520}
-        destroyOnClose
+        destroyOnHidden
       >
         <Form
           form={createForm}

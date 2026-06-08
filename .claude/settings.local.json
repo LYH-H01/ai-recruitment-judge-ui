@@ -1,6 +1,13 @@
 {
   "permissions": {
+    "defaultMode": "acceptEdits",
     "allow": [
+      "Bash(*)",
+      "Read",
+      "Write",
+      "Edit",
+      "Glob",
+      "Grep",
       "Bash(timeout 10 python -c \"from app.main import app; print\\('OK'\\)\")",
       "Bash(python seed_liusong.py)",
       "Bash(curl -s http://localhost:8000/api/v1/candidates?page_size=10)",
@@ -24,6 +31,9 @@
       "Bash(curl -s \"http://localhost:8000/api/v1/candidates/9/resumes\" -o /tmp/resumes.json)",
       "Bash(curl -s \"http://localhost:8000/api/v1/candidates?page_size=5\")",
       "Bash(curl -s \"http://localhost:5173\" -o /dev/null -w \"Frontend: HTTP %{http_code}\")"
+    ],
+    "additionalDirectories": [
+      "d:\\develop\\ai-recruitment-judge"
     ]
   }
 }

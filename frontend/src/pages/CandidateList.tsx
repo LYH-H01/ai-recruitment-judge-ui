@@ -266,7 +266,7 @@ export default function CandidateList() {
         onCancel={() => { setEditModalOpen(false); setEditingCandidate(null); }}
         footer={null}
         width={520}
-        destroyOnClose
+        destroyOnHidden
       >
         <Form
           form={editForm}
