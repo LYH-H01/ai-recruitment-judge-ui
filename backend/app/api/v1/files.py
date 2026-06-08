@@ -1,0 +1,26 @@
+from fastapi import APIRouter, Depends
+from fastapi.responses import FileResponse
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+from app.db.session import get_db
+from app.models.file_asset import FileAsset
+from app.core.exceptions import NotFoundError
+import os
+
+router = APIRouter(prefix="/files", tags=["文件"])
+
+
+@router.get("/{file_id}")
+async def get_file(file_id: int, db: AsyncSession = Depends(get_db)):
+    result = await db.execute(select(FileAsset).where(FileAsset.id == file_id))
+    asset = result.scalar_one_or_none()
+    if not asset:
+        raise NotFoundError("文件未找到")
+    if not os.path.exists(asset.storage_path):
+        raise NotFoundError("文件已丢失")
+
+    return FileResponse(
+        path=asset.storage_path,
+        filename=asset.original_name,
+        media_type=asset.mime_type or "application/octet-stream",
+    )

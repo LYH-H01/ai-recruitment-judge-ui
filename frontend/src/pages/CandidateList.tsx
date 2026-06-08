@@ -1,0 +1,359 @@
+import { useState, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  Table, Card, Button, Input, Select, Space, Tag, Typography, Row, Col, Modal, Form, message,
+} from 'antd';
+import {
+  SearchOutlined, ReloadOutlined,
+  EyeOutlined, EditOutlined, DeleteOutlined,
+} from '@ant-design/icons';
+import type { ColumnsType } from 'antd/es/table';
+import { getCandidates, updateCandidate, deleteCandidate } from '../api/candidates';
+import type { Candidate, CandidateListResponse, CandidateUpdate } from '../types/candidate';
+import { POSITION_TYPES, CANDIDATE_STATUSES } from '../types/candidate';
+import { CLASSIFICATION_MAP } from '../types/resume';
+
+const { Text, Title } = Typography;
+
+export default function CandidateList() {
+  const navigate = useNavigate();
+  const [loading, setLoading] = useState(false);
+  const [data, setData] = useState<CandidateListResponse | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [filters, setFilters] = useState({
+    position_type: '',
+    status: '',
+    keyword: '',
+  });
+
+  // Edit modal
+  const [editModalOpen, setEditModalOpen] = useState(false);
+  const [editingCandidate, setEditingCandidate] = useState<Candidate | null>(null);
+  const [editForm] = Form.useForm();
+  const [updating, setUpdating] = useState(false);
+
+  // Delete confirm
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+
+  const fetchData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const result = await getCandidates({
+        page,
+        page_size: pageSize,
+        ...filters,
+      });
+      setData(result);
+    } catch {
+      message.error('获取候选人列表失败');
+    } finally {
+      setLoading(false);
+    }
+  }, [page, pageSize, filters]);
+
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
+
+  const handleEdit = async (values: CandidateUpdate) => {
+    if (!editingCandidate) return;
+    setUpdating(true);
+    try {
+      await updateCandidate(editingCandidate.id, values);
+      message.success('候选人信息已更新');
+      setEditModalOpen(false);
+      setEditingCandidate(null);
+      fetchData();
+    } catch {
+      message.error('更新失败');
+    } finally {
+      setUpdating(false);
+    }
+  };
+
+  const handleDelete = async (id: number) => {
+    setDeletingId(id);
+    try {
+      await deleteCandidate(id);
+      message.success('候选人已删除');
+      fetchData();
+    } catch {
+      message.error('删除失败');
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const openEditModal = (candidate: Candidate) => {
+    setEditingCandidate(candidate);
+    editForm.setFieldsValue(candidate);
+    setEditModalOpen(true);
+  };
+
+  const columns: ColumnsType<Candidate> = [
+    {
+      title: '姓名',
+      dataIndex: 'name',
+      key: 'name',
+      width: 100,
+      render: (name: string, record) => (
+        <a onClick={() => navigate(`/candidates/${record.id}`)} style={{ fontWeight: 600 }}>
+          {name}
+        </a>
+      ),
+    },
+    {
+      title: '手机号',
+      dataIndex: 'phone',
+      key: 'phone',
+      width: 120,
+    },
+    {
+      title: '岗位类型',
+      dataIndex: 'position_type',
+      key: 'position_type',
+      width: 90,
+      render: (v: string) => {
+        const t = POSITION_TYPES.find((p) => p.value === v);
+        return t?.label || v || '-';
+      },
+    },
+    {
+      title: '当前状态',
+      dataIndex: 'status',
+      key: 'status',
+      width: 110,
+      render: (status: string) => {
+        const cfg = CANDIDATE_STATUSES[status];
+        return cfg ? <Tag color={cfg.color}>{cfg.label}</Tag> : <Tag>{status}</Tag>;
+      },
+    },
+    {
+      title: '简历结论',
+      dataIndex: 'classification',
+      key: 'classification',
+      width: 90,
+      render: (v: string) => {
+        if (!v) return <Text type="secondary">-</Text>;
+        const cfg = CLASSIFICATION_MAP[v];
+        return cfg ? <Tag color={cfg.color}>{cfg.label}</Tag> : <Tag>{v}</Tag>;
+      },
+    },
+    {
+      title: '综合评分',
+      key: 'score',
+      width: 90,
+      render: (_, record) => {
+        if (!record.total_score) return <Text type="secondary">-</Text>;
+        return (
+          <Text style={{
+            fontWeight: 700,
+            color: record.total_score >= 80 ? '#52c41a'
+              : record.total_score >= 60 ? '#faad14' : '#ff4d4f',
+          }}>
+            {record.total_score}
+          </Text>
+        );
+      },
+    },
+    {
+      title: '更新时间',
+      dataIndex: 'updated_at',
+      key: 'updated_at',
+      width: 160,
+      render: (v: string) => new Date(v).toLocaleString('zh-CN'),
+    },
+    {
+      title: '操作',
+      key: 'action',
+      width: 180,
+      render: (_, record) => (
+        <Space size="small">
+          <a onClick={() => navigate(`/candidates/${record.id}`)}>
+            <EyeOutlined /> 详情
+          </a>
+          <a onClick={() => openEditModal(record)} style={{ color: 'var(--color-amber-dark)' }}>
+            <EditOutlined /> 编辑
+          </a>
+          <a
+            onClick={() => {
+              Modal.confirm({
+                title: '确认删除',
+                content: `确定要删除候选人"${record.name}"吗？相关简历和面试数据也将被删除。`,
+                okText: '删除',
+                okType: 'danger',
+                cancelText: '取消',
+                onOk: () => handleDelete(record.id),
+              });
+            }}
+            style={{ color: '#ff4d4f' }}
+          >
+            <DeleteOutlined /> 删除
+          </a>
+        </Space>
+      ),
+    },
+  ];
+
+  return (
+    <div>
+      <div className="page-header">
+        <Title level={4} style={{ margin: 0 }}>候选人管理</Title>
+        <Text type="secondary">查看和管理所有候选人信息</Text>
+      </div>
+
+      <Card style={{ marginBottom: 16 }}>
+        <Row gutter={[16, 16]} align="middle">
+          <Col flex="auto">
+            <Space wrap>
+              <Select
+                allowClear
+                placeholder="岗位类型"
+                style={{ width: 120 }}
+                value={filters.position_type || undefined}
+                onChange={(v) => { setFilters(f => ({ ...f, position_type: v || '' })); setPage(1); }}
+                options={POSITION_TYPES.map(p => ({ label: p.label, value: p.value }))}
+              />
+              <Select
+                allowClear
+                placeholder="候选人状态"
+                style={{ width: 140 }}
+                value={filters.status || undefined}
+                onChange={(v) => { setFilters(f => ({ ...f, status: v || '' })); setPage(1); }}
+                options={Object.entries(CANDIDATE_STATUSES).map(([k, v]) => ({
+                  label: v.label, value: k,
+                }))}
+              />
+              <Input
+                placeholder="搜索姓名/手机号/公司"
+                prefix={<SearchOutlined />}
+                style={{ width: 220 }}
+                value={filters.keyword}
+                onChange={(e) => { setFilters(f => ({ ...f, keyword: e.target.value })); setPage(1); }}
+                allowClear
+              />
+            </Space>
+          </Col>
+          <Col>
+            <Button icon={<ReloadOutlined />} onClick={fetchData}>刷新</Button>
+          </Col>
+        </Row>
+      </Card>
+
+      <Card bodyStyle={{ padding: 0 }}>
+        <Table
+          columns={columns}
+          dataSource={data?.items || []}
+          rowKey="id"
+          loading={loading}
+          pagination={{
+            current: page,
+            pageSize,
+            total: data?.total || 0,
+            showSizeChanger: true,
+            showTotal: (total) => `共 ${total} 位候选人`,
+            onChange: (p, ps) => { setPage(p); setPageSize(ps); },
+          }}
+          scroll={{ x: 880 }}
+        />
+      </Card>
+
+      {/* Edit Modal */}
+      <Modal
+        title="编辑候选人信息"
+        open={editModalOpen}
+        onCancel={() => { setEditModalOpen(false); setEditingCandidate(null); }}
+        footer={null}
+        width={520}
+        destroyOnClose
+      >
+        <Form
+          form={editForm}
+          layout="vertical"
+          onFinish={handleEdit}
+          style={{ marginTop: 16 }}
+        >
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item name="name" label="姓名" rules={[{ required: true, message: '请输入姓名' }]}>
+                <Input placeholder="请输入姓名" />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="phone" label="手机号">
+                <Input placeholder="请输入手机号" />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item name="position_type" label="岗位类型">
+                <Select
+                  placeholder="选择岗位类型"
+                  options={POSITION_TYPES.map(p => ({ label: p.label, value: p.value }))}
+                />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="email" label="邮箱">
+                <Input placeholder="请输入邮箱" />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={16}>
+            <Col span={8}>
+              <Form.Item name="gender" label="性别">
+                <Select placeholder="性别" options={[
+                  { label: '男', value: '男' },
+                  { label: '女', value: '女' },
+                ]} />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item name="age" label="年龄">
+                <Input type="number" placeholder="年龄" />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item name="city" label="城市">
+                <Input placeholder="城市" />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item name="current_company" label="当前公司">
+                <Input placeholder="请输入当前公司" />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="target_position" label="目标岗位">
+                <Input placeholder="请输入目标岗位" />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item name="source" label="来源">
+                <Input placeholder="招聘网站/内推等" />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="status" label="状态">
+                <Select
+                  placeholder="选择状态"
+                  options={Object.entries(CANDIDATE_STATUSES).map(([k, v]) => ({ label: v.label, value: k }))}
+                />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Form.Item style={{ marginBottom: 0, textAlign: 'right' }}>
+            <Button style={{ marginRight: 8 }} onClick={() => { setEditModalOpen(false); setEditingCandidate(null); }}>取消</Button>
+            <Button type="primary" htmlType="submit" loading={updating}>保存修改</Button>
+          </Form.Item>
+        </Form>
+      </Modal>
+    </div>
+  );
+}

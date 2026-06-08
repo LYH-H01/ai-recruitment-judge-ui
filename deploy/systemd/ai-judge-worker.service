@@ -1,0 +1,18 @@
+[Unit]
+Description=AI Recruitment Judge Celery Worker
+After=network.target redis.service
+Wants=redis.service
+
+[Service]
+Type=simple
+User=ai_judge
+WorkingDirectory=/opt/ai-recruitment-judge/backend
+EnvironmentFile=/opt/ai-recruitment-judge/.env
+ExecStart=/usr/local/bin/celery -A app.workers.celery_app worker --loglevel=info
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

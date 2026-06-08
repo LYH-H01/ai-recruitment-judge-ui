@@ -1,0 +1,29 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(timeout 10 python -c \"from app.main import app; print\\('OK'\\)\")",
+      "Bash(python seed_liusong.py)",
+      "Bash(curl -s http://localhost:8000/api/v1/candidates?page_size=10)",
+      "Bash(python -c \"import sys,json; data=json.load\\(sys.stdin\\); [print\\(f'  {c[\\\\\"id\\\\\"]}: {c[\\\\\"name\\\\\"]} - {c.get\\(\\\\\"classification\\\\\",\\\\\"\\\\\"\\)} {c.get\\(\\\\\"total_score\\\\\",\\\\\"\\\\\"\\)}'\\) for c in data['items']]\")",
+      "Bash(curl -s \"http://localhost:8000/api/v1/candidates/9\")",
+      "Bash(python -c \"import sys,json; d=json.load\\(sys.stdin\\); print\\(json.dumps\\({k:d[k] for k in ['id','name','classification','total_score','status','position_type']}, ensure_ascii=False, indent=2\\)\\)\")",
+      "Bash(curl -s \"http://localhost:8000/api/v1/candidates/9/timeline\")",
+      "Bash(python -c ' *)",
+      "Bash(curl -s -X DELETE \"http://localhost:8000/api/v1/candidates/8\" -w \"%{http_code}\")",
+      "Bash(curl -s -X DELETE \"http://localhost:8000/api/v1/candidates/8\" -H \"Content-Type: application/json\" -w \"\\\\nHTTP %{http_code}\")",
+      "Bash(taskkill /f /im uvicorn.exe)",
+      "Bash(nohup python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload)",
+      "Bash(curl -s -X DELETE \"http://localhost:8000/api/v1/candidates/8\" -w \"\\\\nHTTP %{http_code}\")",
+      "Bash(taskkill //F //IM uvicorn.exe)",
+      "Bash(nohup python -m uvicorn app.main:app --host 0.0.0.0 --port 8000)",
+      "Bash(curl -s \"http://localhost:8000/api/v1/candidates?page_size=3\")",
+      "Bash(python -c \"import sys,json; d=json.load\\(sys.stdin\\); print\\(f'Server OK - {len\\(d[\\\\\"items\\\\\"]\\)} candidates loaded'\\)\")",
+      "Bash(curl -s \"http://localhost:8000/api/v1/candidates?page_size=20\")",
+      "Bash(curl -s \"http://localhost:8000/api/v1/candidates/9/resumes\")",
+      "Bash(curl -s \"http://localhost:8000/api/v1/candidates/9/interviews\")",
+      "Bash(curl -s \"http://localhost:8000/api/v1/candidates/9/resumes\" -o /tmp/resumes.json)",
+      "Bash(curl -s \"http://localhost:8000/api/v1/candidates?page_size=5\")",
+      "Bash(curl -s \"http://localhost:5173\" -o /dev/null -w \"Frontend: HTTP %{http_code}\")"
+    ]
+  }
+}
