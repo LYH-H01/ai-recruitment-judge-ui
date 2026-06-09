@@ -176,8 +176,7 @@ export default function CandidateDetail() {
             <Col span={16}>
               <Card size="small" style={{ marginBottom: 16 }}>
                 <Descriptions column={2} size="small" bordered
-                  labelStyle={{ fontWeight: 500, color: 'var(--color-text-secondary)', fontSize: 13, background: '#f8f9fc', width: 100 }}
-                  contentStyle={{ fontSize: 13 }}
+                  styles={{ label: { fontWeight: 500, color: 'var(--color-text-secondary)', fontSize: 13, background: '#f8f9fc', width: 100 }, content: { fontSize: 13 } }}
                 >
                   <Descriptions.Item label="姓名">
                     <Text strong style={{ fontSize: 15 }}>{candidate.name}</Text>

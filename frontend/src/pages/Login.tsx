@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, Navigate } from 'react-router-dom';
-import { Form, Input, Button, Card, Typography, message, Space } from 'antd';
+import { Form, Input, Button, Card, Typography, Space, App } from 'antd';
 import { UserOutlined, LockOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { useAuthStore } from '../stores/authStore';
 
@@ -11,6 +11,7 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const login = useAuthStore((s) => s.login);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const { message } = App.useApp();
 
   if (isAuthenticated) {
     return <Navigate to="/candidates" replace />;
@@ -74,7 +75,7 @@ export default function LoginPage() {
           position: 'relative',
           zIndex: 1,
         }}
-        bodyStyle={{ padding: '40px 36px 32px' }}
+        styles={{ body: { padding: '40px 36px 32px' } }}
       >
         <div style={{ textAlign: 'center', marginBottom: 32 }}>
           <div style={{

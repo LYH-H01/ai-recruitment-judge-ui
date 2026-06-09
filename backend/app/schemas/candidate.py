@@ -12,7 +12,7 @@ class CandidateCreate(BaseModel):
     city: str = ""
     current_company: str = ""
     target_position: str = ""
-    position_type: str = ""
+    position_type: str = ""  # 仅 superadmin/team_leader 可手动指定
     source: str = ""
 
 
@@ -43,6 +43,7 @@ class CandidateResponse(BaseModel):
     position_type: str
     source: str
     status: str
+    creator_id: Optional[int] = None
     classification: str = ""
     total_score: Optional[int] = None
     created_at: datetime

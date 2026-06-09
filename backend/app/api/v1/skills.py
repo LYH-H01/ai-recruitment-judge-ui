@@ -1,9 +1,11 @@
 import logging
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from typing import Optional, Any
 import httpx
 from app.core.config import settings
+from app.core.security import get_current_user
+from app.models.user import User
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +51,7 @@ def _find_skill(skills: list[dict], name: str) -> Optional[dict]:
 
 
 @router.get("")
-async def list_skills():
+async def list_skills(current_user: User = Depends(get_current_user)):
     """Fetch all skills from qwenpaw service."""
     async with get_qwenpaw_client() as client:
         try:
@@ -93,7 +95,7 @@ def _build_upsert_payload(
 
 
 @router.post("")
-async def save_skill(skill: SkillUpdate):
+async def save_skill(skill: SkillUpdate, current_user: User = Depends(get_current_user)):
     """Create or update a skill on qwenpaw service.
 
     qwenpaw's POST /api/skills is create-only, so updating an existing

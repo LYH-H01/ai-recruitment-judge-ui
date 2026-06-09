@@ -24,7 +24,7 @@ export default function MarkdownReport({ content, title = 'AI报告', height }: 
       size="small"
       title={<span style={{ fontSize: 14, fontWeight: 600 }}>{title}</span>}
       style={{ marginBottom: 16 }}
-      bodyStyle={{ padding: '12px 16px', ...(height ? { maxHeight: height, overflow: 'auto' } : {}) }}
+      styles={{ body: { padding: '12px 16px', ...(height ? { maxHeight: height, overflow: 'auto' } : {}) } }}
     >
       <div className="report-markdown">
         <ReactMarkdown remarkPlugins={[remarkGfm]}>

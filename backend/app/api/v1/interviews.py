@@ -8,6 +8,7 @@ from app.models.resume import Resume
 from app.models.ai_task import AiTask
 from app.schemas.interview import InterviewCreate, InterviewResponse, EvaluateRequest, EvaluateResponse
 from app.core.exceptions import NotFoundError
+from app.workers.ai_tasks import process_ai_task
 
 router = APIRouter(prefix="/candidates/{candidate_id}/interviews", tags=["面试"])
 
@@ -79,6 +80,9 @@ async def evaluate_interview(
     db.add(task)
     await db.commit()
     await db.refresh(task)
+
+    # Dispatch to Celery worker
+    process_ai_task.delay(task.id)
 
     return EvaluateResponse(task_id=task.id, status="pending", message="AI面试评价任务已创建")
 

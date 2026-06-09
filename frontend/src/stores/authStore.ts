@@ -1,27 +1,47 @@
 import { create } from 'zustand';
 import apiClient from '../api/client';
 
+interface UserInfo {
+  id: number;
+  username: string;
+  display_name: string;
+  role: string;
+  department: string;
+  leader_id: number | null;
+  is_active: boolean;
+}
+
 interface AuthState {
   token: string | null;
   isAuthenticated: boolean;
+  user: UserInfo | null;
   login: (username: string, password: string) => Promise<void>;
   logout: () => void;
   checkAuth: () => boolean;
+  fetchUserInfo: () => Promise<void>;
 }
 
-export const useAuthStore = create<AuthState>((set) => ({
-  token: 'dev-mode-token',
-  isAuthenticated: true,
+export const useAuthStore = create<AuthState>((set, get) => ({
+  token: localStorage.getItem('access_token'),
+  isAuthenticated: !!localStorage.getItem('access_token'),
+  user: null,
 
   login: async (username: string, password: string) => {
     const { data } = await apiClient.post('/auth/login', { username, password });
     localStorage.setItem('access_token', data.access_token);
     set({ token: data.access_token, isAuthenticated: true });
+    // 登录后立即获取用户信息
+    try {
+      const meResp = await apiClient.get('/auth/me');
+      set({ user: meResp.data });
+    } catch {
+      // 如果获取失败，不阻塞登录流程
+    }
   },
 
   logout: () => {
     localStorage.removeItem('access_token');
-    set({ token: null, isAuthenticated: false });
+    set({ token: null, isAuthenticated: false, user: null });
   },
 
   checkAuth: () => {
@@ -30,6 +50,16 @@ export const useAuthStore = create<AuthState>((set) => ({
       set({ token, isAuthenticated: true });
       return true;
     }
+    set({ token: null, isAuthenticated: false, user: null });
     return false;
+  },
+
+  fetchUserInfo: async () => {
+    try {
+      const { data } = await apiClient.get('/auth/me');
+      set({ user: data });
+    } catch {
+      // ignore
+    }
   },
 }));

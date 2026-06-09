@@ -1,6 +1,6 @@
 import datetime
-from sqlalchemy import String, Integer, DateTime, func
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import String, Integer, DateTime, ForeignKey, func
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.base import Base
 
 
@@ -20,5 +20,9 @@ class Candidate(Base):
     source: Mapped[str] = mapped_column(String(64), default="")
     status: Mapped[str] = mapped_column(String(32), default="new", index=True)
     # status flow: new -> resume_uploaded -> resume_screened -> interview_first -> interview_second -> interview_final -> offer -> hired -> rejected
+    creator_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id"), nullable=True, index=True)
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    # 关系：创建者
+    creator: Mapped["User"] = relationship("User", backref="candidates")

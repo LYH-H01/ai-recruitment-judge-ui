@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import AppLayout from './layout';
 import LoginPage from '../pages/Login';
@@ -10,8 +11,26 @@ import { useAuthStore } from '../stores/authStore';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const user = useAuthStore((s) => s.user);
+  const fetchUserInfo = useAuthStore((s) => s.fetchUserInfo);
+
+  useEffect(() => {
+    // 如果已登录但没有用户信息，则获取
+    if (isAuthenticated && !user) {
+      fetchUserInfo();
+    }
+  }, [isAuthenticated, user, fetchUserInfo]);
+
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
+  }
+  return <>{children}</>;
+}
+
+function RoleGuard({ roles, children }: { roles: string[]; children: React.ReactNode }) {
+  const user = useAuthStore((s) => s.user);
+  if (!user || !roles.includes(user.role)) {
+    return <Navigate to="/workspace" replace />;
   }
   return <>{children}</>;
 }
@@ -33,7 +52,14 @@ export default function AppRouter() {
         <Route path="candidates" element={<CandidateList />} />
         <Route path="candidates/:id" element={<CandidateDetail />} />
         <Route path="skills" element={<SkillManagement />} />
-        <Route path="settings" element={<Settings />} />
+        <Route
+          path="settings"
+          element={
+            <RoleGuard roles={['superadmin', 'team_leader']}>
+              <Settings />
+            </RoleGuard>
+          }
+        />
       </Route>
     </Routes>
   );

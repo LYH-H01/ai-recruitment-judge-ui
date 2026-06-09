@@ -241,7 +241,7 @@ export default function CandidateList() {
         </Row>
       </Card>
 
-      <Card bodyStyle={{ padding: 0 }}>
+      <Card styles={{ body: { padding: 0 } }}>
         <Table
           columns={columns}
           dataSource={data?.items || []}

@@ -1,7 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
-import { ConfigProvider } from 'antd';
+import { ConfigProvider, App } from 'antd';
 import AppRouter from './app/router';
 import './styles/global.css';
 
@@ -29,7 +29,9 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <BrowserRouter>
       <ConfigProvider theme={theme}>
-        <AppRouter />
+        <App>
+          <AppRouter />
+        </App>
       </ConfigProvider>
     </BrowserRouter>
   </React.StrictMode>,

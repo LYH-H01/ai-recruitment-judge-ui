@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
-  Card, Select, Button, Upload, Row, Col, Typography, Space, Tag, message,
-  Modal, Input, Empty, Spin, Divider, Alert, Form,
+  Card, Select, Button, Upload, Row, Col, Typography, Space, Tag,
+  Modal, Input, Empty, Spin, Divider, Alert, Form, App,
 } from 'antd';
 import {
   UploadOutlined, FileTextOutlined, ThunderboltOutlined, PlusOutlined,
@@ -26,6 +26,7 @@ const { TextArea } = Input;
 const { Dragger } = Upload;
 
 export default function Workspace() {
+  const { message } = App.useApp();
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [selectedCandidateId, setSelectedCandidateId] = useState<number | null>(null);
   const [resumes, setResumes] = useState<Resume[]>([]);
@@ -258,7 +259,7 @@ export default function Workspace() {
                   style={{ background: '#fafafa' }}
                 >
                   {uploading ? (
-                    <Spin tip="上传中..." />
+                    <Spin><div style={{ padding: 40, textAlign: 'center' }}>上传中...</div></Spin>
                   ) : (
                     <>
                       <p className="ant-upload-drag-icon">

@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
-import { Layout, Menu, Button, theme, Dropdown, Typography } from 'antd';
+import { Layout, Menu, Button, theme, Dropdown, Typography, Tag } from 'antd';
 import {
   TeamOutlined,
   SettingOutlined,
@@ -16,35 +16,50 @@ import { useAuthStore } from '../stores/authStore';
 
 const { Header, Sider, Content } = Layout;
 
+const ROLE_BADGE: Record<string, { color: string; label: string }> = {
+  superadmin: { color: 'gold', label: '超级管理员' },
+  team_leader: { color: 'blue', label: '组长' },
+  hr: { color: 'green', label: 'HR' },
+};
+
 export default function AppLayout() {
   const [collapsed, setCollapsed] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
   const logout = useAuthStore((s) => s.logout);
+  const user = useAuthStore((s) => s.user);
   const { token } = theme.useToken();
 
-  const menuItems = [
-    {
-      key: '/workspace',
-      icon: <DashboardOutlined />,
-      label: '工作台',
-    },
-    {
-      key: '/candidates',
-      icon: <TeamOutlined />,
-      label: '候选人',
-    },
-    {
-      key: '/skills',
-      icon: <ToolOutlined />,
-      label: 'Skill管理',
-    },
-    {
-      key: '/settings',
-      icon: <SettingOutlined />,
-      label: '系统设置',
-    },
-  ];
+  const menuItems = useMemo(() => {
+    const items = [
+      {
+        key: '/workspace',
+        icon: <DashboardOutlined />,
+        label: '工作台',
+      },
+      {
+        key: '/candidates',
+        icon: <TeamOutlined />,
+        label: '候选人',
+      },
+      {
+        key: '/skills',
+        icon: <ToolOutlined />,
+        label: 'Skill管理',
+      },
+    ];
+
+    // 仅 superadmin / team_leader 显示系统设置
+    if (user?.role === 'superadmin' || user?.role === 'team_leader') {
+      items.push({
+        key: '/settings',
+        icon: <SettingOutlined />,
+        label: '系统设置',
+      });
+    }
+
+    return items;
+  }, [user?.role]);
 
   const selectedKey = '/' + location.pathname.split('/').filter(Boolean).slice(0, 1).join('/');
 
@@ -52,6 +67,8 @@ export default function AppLayout() {
     logout();
     navigate('/login');
   };
+
+  const badge = user ? ROLE_BADGE[user.role] : ROLE_BADGE.hr;
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
@@ -120,7 +137,18 @@ export default function AppLayout() {
           <Dropdown
             menu={{
               items: [
-                { key: 'profile', icon: <UserOutlined />, label: '个人信息' },
+                {
+                  key: 'profile',
+                  icon: <UserOutlined />,
+                  label: (
+                    <div>
+                      <div>{user?.display_name || user?.username}</div>
+                      <div style={{ fontSize: 12, color: 'var(--color-text-light)' }}>
+                        {user?.department || ''} · {badge.label}
+                      </div>
+                    </div>
+                  ),
+                },
                 { type: 'divider' },
                 { key: 'logout', icon: <LogoutOutlined />, label: '退出登录', danger: true },
               ],
@@ -129,7 +157,12 @@ export default function AppLayout() {
           >
             <Button type="text" style={{ display: 'flex', alignItems: 'center', gap: 6, height: 36 }}>
               <UserOutlined style={{ fontSize: 15 }} />
-              <span style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>HR用户</span>
+              <span style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>
+                {user?.display_name || user?.username || '加载中...'}
+              </span>
+              <Tag color={badge.color} style={{ marginLeft: 4, fontSize: 11, lineHeight: '18px' }}>
+                {badge.label}
+              </Tag>
             </Button>
           </Dropdown>
         </Header>

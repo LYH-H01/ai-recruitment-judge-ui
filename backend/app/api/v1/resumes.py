@@ -9,6 +9,7 @@ from app.models.ai_task import AiTask
 from app.schemas.resume import ResumeResponse, ResumeUploadResponse, AnalyzeRequest, AnalyzeResponse
 from app.core.exceptions import NotFoundError
 from app.utils.text_extract import extract_text_from_file
+from app.workers.ai_tasks import process_ai_task
 import aiofiles
 import os
 from app.core.config import settings
@@ -49,6 +50,9 @@ async def upload_resume(
 
     # Extract text
     raw_text = await extract_text_from_file(file_path, file.content_type or "")
+
+    # PostgreSQL doesn't accept null bytes (0x00) in UTF8 text fields
+    raw_text = raw_text.replace("\x00", "")
 
     # Create resume record
     resume = Resume(
@@ -110,6 +114,9 @@ async def analyze_resume(
     db.add(task)
     await db.commit()
     await db.refresh(task)
+
+    # Dispatch to Celery worker
+    process_ai_task.delay(task.id)
 
     return AnalyzeResponse(task_id=task.id, status="pending", message="AI简历分析任务已创建")
 

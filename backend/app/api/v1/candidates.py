@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_, desc
 from app.db.session import get_db
@@ -6,20 +6,61 @@ from app.models.candidate import Candidate
 from app.models.resume import Resume
 from app.models.interview import Interview
 from app.models.evaluation_version import EvaluationVersion
+from app.models.user import User
 from app.schemas.candidate import (
     CandidateCreate, CandidateUpdate, CandidateResponse,
     CandidateListResponse, CandidateTimelineResponse, TimelineEvent,
 )
 from app.core.exceptions import NotFoundError
+from app.core.security import (
+    get_current_user, DEPARTMENT_POSITION_MAP,
+)
 from app.core.security import get_password_hash
-from app.models.user import User
 
 router = APIRouter(prefix="/candidates", tags=["候选人"])
 
 
+def _build_permission_filter(current_user: User):
+    """根据用户角色构建候选人查询的权限过滤条件。"""
+    if current_user.role == "superadmin":
+        return None  # 超级管理员 - 无过滤
+    elif current_user.role == "team_leader":
+        # 组长 - 只看本部门的候选人
+        position = DEPARTMENT_POSITION_MAP.get(current_user.department)
+        return Candidate.position_type == position if position else Candidate.id == 0
+    else:
+        # HR - 只看自己创建的
+        return Candidate.creator_id == current_user.id
+
+
+def _check_candidate_permission(user: User, candidate: Candidate):
+    """校验当前用户是否有权访问单个候选人。"""
+    if user.role == "superadmin":
+        return
+    if user.role == "team_leader":
+        expected_position = DEPARTMENT_POSITION_MAP.get(user.department)
+        if candidate.position_type == expected_position:
+            return
+    if user.role == "hr" and candidate.creator_id == user.id:
+        return
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="您没有权限访问该候选人信息",
+    )
+
+
 @router.post("", response_model=CandidateResponse, status_code=201)
-async def create_candidate(data: CandidateCreate, db: AsyncSession = Depends(get_db)):
+async def create_candidate(
+    data: CandidateCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """创建候选人。自动设置创建者和岗位类型。"""
     candidate = Candidate(**data.model_dump())
+    candidate.creator_id = current_user.id
+    # 根据用户部门自动设置岗位类型
+    if current_user.department in DEPARTMENT_POSITION_MAP:
+        candidate.position_type = DEPARTMENT_POSITION_MAP[current_user.department]
     db.add(candidate)
     await db.commit()
     await db.refresh(candidate)
@@ -37,6 +78,7 @@ async def list_candidates(
     sort_by: str = Query("updated_at", description="排序字段"),
     sort_order: str = Query("desc", description="排序方向"),
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     # Build subquery for latest resume per candidate
     latest_resume_subq = (
@@ -61,6 +103,12 @@ async def list_candidates(
         (Candidate.id == latest_resume_subq.c.candidate_id) & (latest_resume_subq.c.rn == 1)
     )
     count_query = select(func.count(Candidate.id))
+
+    # 权限过滤
+    permission_filter = _build_permission_filter(current_user)
+    if permission_filter is not None:
+        query = query.where(permission_filter)
+        count_query = count_query.where(permission_filter)
 
     if position_type:
         query = query.where(Candidate.position_type == position_type)
@@ -111,7 +159,11 @@ async def list_candidates(
 
 
 @router.get("/{candidate_id}", response_model=CandidateResponse)
-async def get_candidate(candidate_id: int, db: AsyncSession = Depends(get_db)):
+async def get_candidate(
+    candidate_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     # Get candidate with latest resume info
     latest_resume_subq = (
         select(
@@ -141,6 +193,10 @@ async def get_candidate(candidate_id: int, db: AsyncSession = Depends(get_db)):
         raise NotFoundError("候选人未找到")
 
     cand = row[0] if hasattr(row, '_mapping') else row[0]
+
+    # 权限校验
+    _check_candidate_permission(current_user, cand)
+
     classification_val = row.classification if hasattr(row, 'classification') else (row[1] if len(row) > 1 else "")
     score_val = row.total_score if hasattr(row, 'total_score') else (row[2] if len(row) > 2 else None)
 
@@ -151,21 +207,26 @@ async def get_candidate(candidate_id: int, db: AsyncSession = Depends(get_db)):
 
 
 @router.delete("/{candidate_id}", status_code=204)
-async def delete_candidate(candidate_id: int, db: AsyncSession = Depends(get_db)):
+async def delete_candidate(
+    candidate_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     result = await db.execute(select(Candidate).where(Candidate.id == candidate_id))
     candidate = result.scalar_one_or_none()
     if not candidate:
         raise NotFoundError("候选人未找到")
-    # Manually delete related records (SQLite ignores FK ON DELETE CASCADE in some setups)
-    # Delete related resumes
+
+    # 权限校验
+    _check_candidate_permission(current_user, candidate)
+
+    # Manually delete related records
     resumes_to_delete = await db.execute(select(Resume).where(Resume.candidate_id == candidate_id))
     for r in resumes_to_delete.scalars().all():
         await db.delete(r)
-    # Delete related interviews
     interviews_to_delete = await db.execute(select(Interview).where(Interview.candidate_id == candidate_id))
     for iv in interviews_to_delete.scalars().all():
         await db.delete(iv)
-    # Delete related evaluation versions
     evals_to_delete = await db.execute(select(EvaluationVersion).where(EvaluationVersion.candidate_id == candidate_id))
     for ev in evals_to_delete.scalars().all():
         await db.delete(ev)
@@ -174,11 +235,20 @@ async def delete_candidate(candidate_id: int, db: AsyncSession = Depends(get_db)
 
 
 @router.patch("/{candidate_id}", response_model=CandidateResponse)
-async def update_candidate(candidate_id: int, data: CandidateUpdate, db: AsyncSession = Depends(get_db)):
+async def update_candidate(
+    candidate_id: int,
+    data: CandidateUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     result = await db.execute(select(Candidate).where(Candidate.id == candidate_id))
     candidate = result.scalar_one_or_none()
     if not candidate:
         raise NotFoundError("候选人未找到")
+
+    # 权限校验
+    _check_candidate_permission(current_user, candidate)
+
     update_data = data.model_dump(exclude_unset=True)
     for key, value in update_data.items():
         setattr(candidate, key, value)
@@ -188,11 +258,18 @@ async def update_candidate(candidate_id: int, data: CandidateUpdate, db: AsyncSe
 
 
 @router.get("/{candidate_id}/timeline", response_model=CandidateTimelineResponse)
-async def get_candidate_timeline(candidate_id: int, db: AsyncSession = Depends(get_db)):
+async def get_candidate_timeline(
+    candidate_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     result = await db.execute(select(Candidate).where(Candidate.id == candidate_id))
     candidate = result.scalar_one_or_none()
     if not candidate:
         raise NotFoundError("候选人未找到")
+
+    # 权限校验
+    _check_candidate_permission(current_user, candidate)
 
     events = []
     events.append(TimelineEvent(
@@ -237,64 +314,61 @@ async def get_candidate_timeline(candidate_id: int, db: AsyncSession = Depends(g
 
 @router.post("/init", status_code=201)
 async def init_seed_data(db: AsyncSession = Depends(get_db)):
-    """Seed demo data for development/testing."""
-    # Check if already seeded
-    result = await db.execute(select(func.count(Candidate.id)))
-    if result.scalar() and result.scalar() > 0:
-        return {"status": "skipped", "message": "数据库已有数据，跳过初始化"}
+    """初始化演示候选人数据。种子账号需先通过 setup_db.py 创建。"""
+    # Check if candidates already exist
+    existing_count = await db.execute(select(func.count(Candidate.id)))
+    if existing_count.scalar() and existing_count.scalar() > 0:
+        return {"status": "skipped", "message": "数据库中已有候选人数据，跳过初始化"}
 
-    # Create admin user
-    admin = User(
-        username="admin",
-        hashed_password=get_password_hash("admin123"),
-        display_name="管理员",
-        role="admin",
-    )
-    db.add(admin)
-    await db.flush()
+    # 查找超级管理员作为创建者
+    result = await db.execute(select(User).where(User.role == "superadmin").limit(1))
+    admin = result.scalar_one_or_none()
+    if not admin:
+        return {"status": "error", "message": "未找到超级管理员账号，请先运行 python setup_db.py"}
 
+    # 创建示例候选人（关联到超级管理员）
     sample_candidates = [
         Candidate(
             name="王明", phone="13800001001", email="wangming@example.com",
             gender="男", age=32, city="北京", current_company="华为技术",
             target_position="高级销售经理", position_type="sales",
-            source="Boss直聘", status="resume_screened",
+            source="Boss直聘", status="resume_screened", creator_id=admin.id,
         ),
         Candidate(
             name="李芳", phone="13800001002", email="lifang@example.com",
             gender="女", age=28, city="上海", current_company="阿里巴巴",
             target_position="交付总监", position_type="delivery",
-            source="猎头推荐", status="interview_first",
+            source="猎头推荐", status="interview_first", creator_id=admin.id,
         ),
         Candidate(
             name="张伟", phone="13800001003", email="zhangwei@example.com",
             gender="男", age=35, city="深圳", current_company="腾讯科技",
             target_position="技术合伙人", position_type="development",
-            source="内推", status="interview_second",
+            source="内推", status="interview_second", creator_id=admin.id,
         ),
         Candidate(
             name="赵丽", phone="13800001004", email="zhaoli@example.com",
             gender="女", age=26, city="杭州", current_company="字节跳动",
             target_position="销售经理", position_type="sales",
-            source="Boss直聘", status="new",
+            source="Boss直聘", status="new", creator_id=admin.id,
         ),
         Candidate(
             name="陈强", phone="13800001005", email="chenqiang@example.com",
             gender="男", age=30, city="广州", current_company="网易",
             target_position="交付经理", position_type="delivery",
-            source="招聘会", status="resume_uploaded",
+            source="招聘会", status="resume_uploaded", creator_id=admin.id,
         ),
         Candidate(
             name="刘洋", phone="13800001006", email="liuyang@example.com",
             gender="男", age=33, city="成都", current_company="美团",
             target_position="高级JAVA工程师", position_type="development",
-            source="拉勾网", status="hired",
+            source="拉勾网", status="hired", creator_id=admin.id,
         ),
         Candidate(
             name="孙婷", phone="13800001007", email="sunting@example.com",
             gender="女", age=29, city="北京", current_company="京东",
             target_position="销售总监", position_type="sales",
-            source="猎头推荐", status="rejected",
+            source="猎头推荐", status="rejected", creator_id=admin.id,
         ),
     ]
 
@@ -302,32 +376,32 @@ async def init_seed_data(db: AsyncSession = Depends(get_db)):
         db.add(c)
     await db.flush()
 
-    # Add sample resumes for some candidates
+    # Add sample resumes
     sample_resumes = [
         Resume(
-            candidate_id=1, raw_text="王明，10年销售经验，历任华为、中兴销售经理...",
+            candidate_id=1, raw_text="王明，10年销售经验...",
             position_type="sales", classification="白名单", recommendation="强烈推荐",
-            total_score=88, ai_report_markdown="## 简历分析报告\n\n**候选人**: 王明\n**分类**: 白名单\n**综合评分**: 88分\n\n### 评分维度\n- 兴趣: 18/20\n- 狼性: 19/20\n- 情商: 17/20\n- 搞成铁杆: 16/20\n- AI能力: 18/20\n\n### 亮点\n- 10年大客户销售经验\n- 连续3年超额完成业绩指标\n- 有团队管理经验",
+            total_score=88, ai_report_markdown="## 简历分析报告\n\n**候选人**: 王明\n**分类**: 白名单\n**综合评分**: 88分",
         ),
         Resume(
-            candidate_id=2, raw_text="李芳，8年交付管理经验，PMP认证...",
+            candidate_id=2, raw_text="李芳，8年交付管理经验...",
             position_type="delivery", classification="白名单", recommendation="推荐",
-            total_score=82, ai_report_markdown="## 简历分析报告\n\n**候选人**: 李芳\n**分类**: 白名单\n**综合评分**: 82分\n\n### 评分维度\n- 项目管理: 18/20\n- 客户沟通: 17/20\n- 团队协作: 16/20\n- 风险控制: 16/20\n- 行业经验: 15/20",
+            total_score=82, ai_report_markdown="## 简历分析报告\n\n**候选人**: 李芳\n**分类**: 白名单\n**综合评分**: 82分",
         ),
         Resume(
-            candidate_id=3, raw_text="张伟，12年技术研发经验，架构师...",
+            candidate_id=3, raw_text="张伟，12年技术研发经验...",
             position_type="development", classification="灰名单", recommendation="待定",
-            total_score=72, ai_report_markdown="## 简历分析报告\n\n**候选人**: 张伟\n**分类**: 灰名单\n**综合评分**: 72分\n\n### 评分维度\n- 技术深度: 17/20\n- 系统设计: 16/20\n- 团队管理: 14/20\n- 业务理解: 13/20\n- 创新能力: 12/20\n\n### 风险点\n- 技术栈较传统\n- 管理经验不足",
+            total_score=72, ai_report_markdown="## 简历分析报告\n\n**候选人**: 张伟\n**分类**: 灰名单\n**综合评分**: 72分",
         ),
         Resume(
-            candidate_id=6, raw_text="刘洋，5年JAVA开发经验，熟悉微服务架构...",
+            candidate_id=6, raw_text="刘洋，5年JAVA开发经验...",
             position_type="development", classification="白名单", recommendation="强烈推荐",
-            total_score=90, ai_report_markdown="## 简历分析报告\n\n**候选人**: 刘洋\n**分类**: 白名单\n**综合评分**: 90分\n\n### 评分维度\n- 技术能力: 19/20\n- 项目经验: 18/20\n- 学习能力: 18/20\n- 团队协作: 17/20\n- 沟通表达: 18/20",
+            total_score=90, ai_report_markdown="## 简历分析报告\n\n**候选人**: 刘洋\n**分类**: 白名单\n**综合评分**: 90分",
         ),
         Resume(
-            candidate_id=7, raw_text="孙婷，6年销售经验，曾在京东担任销售经理...",
+            candidate_id=7, raw_text="孙婷，6年销售经验...",
             position_type="sales", classification="黑名单", recommendation="不推荐",
-            total_score=45, ai_report_markdown="## 简历分析报告\n\n**候选人**: 孙婷\n**分类**: 黑名单\n**综合评分**: 45分\n\n### 风险点\n- 频繁跳槽(4年换5家公司)\n- 业绩数据不透明\n- 行业口碑存疑",
+            total_score=45, ai_report_markdown="## 简历分析报告\n\n**候选人**: 孙婷\n**分类**: 黑名单\n**综合评分**: 45分",
         ),
     ]
 
@@ -335,7 +409,7 @@ async def init_seed_data(db: AsyncSession = Depends(get_db)):
         db.add(r)
     await db.flush()
 
-    # Update candidates status for those with analyzed resumes
+    # Update candidates status
     for r in sample_resumes:
         if r.total_score is not None:
             cand_result = await db.execute(select(Candidate).where(Candidate.id == r.candidate_id))
@@ -347,19 +421,17 @@ async def init_seed_data(db: AsyncSession = Depends(get_db)):
     sample_interviews = [
         Interview(
             candidate_id=2, round_type="first", round_name="初试",
-            interviewer="张经理", transcript_text="面试记录：李芳同学在交付管理方面经验丰富...",
+            interviewer="张经理", transcript_text="面试记录...",
             recommendation="建议进入复试", total_score=78, status="completed",
-            ai_report_markdown="## 初试评价报告\n\n**候选人**: 李芳\n**轮次**: 初试\n**综合评分**: 78分\n\n### 评分维度\n- 专业能力: 20/25\n- 沟通表达: 19/25\n- 逻辑思维: 20/25\n- 文化匹配: 19/25\n\n### 建议\n建议进入复试，进一步考察团队管理能力。",
         ),
         Interview(
             candidate_id=3, round_type="first", round_name="初试",
-            interviewer="王技术总监", transcript_text="技术面试记录：张伟同学技术基础扎实...",
+            interviewer="王技术总监", transcript_text="技术面试记录...",
             recommendation="建议通过", total_score=82, status="completed",
-            ai_report_markdown="## 初试评价报告\n\n**候选人**: 张伟\n**轮次**: 初试\n**综合评分**: 82分\n\n### 评分维度\n- 技术能力: 22/25\n- 系统设计: 20/25\n- 问题解决: 21/25\n- 团队协作: 19/25\n\n### 建议\n技术能力符合要求，建议进入复试。",
         ),
         Interview(
             candidate_id=3, round_type="second", round_name="复试",
-            interviewer="刘CTO", transcript_text="复试记录：深入讨论了系统架构设计...",
+            interviewer="刘CTO", transcript_text="复试记录...",
             status="pending",
         ),
     ]
@@ -372,7 +444,6 @@ async def init_seed_data(db: AsyncSession = Depends(get_db)):
         "status": "seeded",
         "message": "初始化成功",
         "data": {
-            "users": 1,
             "candidates": len(sample_candidates),
             "resumes": len(sample_resumes),
             "interviews": len(sample_interviews),
