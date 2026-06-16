@@ -1,0 +1,261 @@
+" and output ONLY the report content after it."
+And:
+"The report must include:
+OK, this is a user-specific format, not the standard dev-cr format. Let me follow the user's requested format but use the dev-cr analysis framework.
+Also the user said "You are the QwenPaw recruitment agent for the development position." So I should analyze for a development/研发 position.
+- 自动触发条件: 用户上传简历文件 → 自动触发dev-cr skill
+- 自动归档: **必须**调用 candidate-records skill
+But first, let me also check if there's an existing record for this person.
+Looking at MEMORY.md:
+"李彬 | 18678987389 | 长春理工大学（普通本科） | 淘汰（40.18/黑·岗位不匹配） | [record/18678987389/](record/18678987389/info.md)"
+So there IS an existing record. Let me output the report first, then handle archiving.
+**Candidate: 李彬**
+- 男 | 44岁
+- 手机: 18678987389
+- 邮箱: 18678987389@163.com
+- 教育: 长春理工大学（普通本科） 电子信息工程 2002-2006
+- 求职意向: 市场总监
+- 期望薪资: 25-30K
+- 期望城市: 青岛
+**岗位匹配度分析 - 研发岗位**
+His current job title is 销售VP (Sales VP), 求职意向: 市场总监 (Marketing Director).
+For a **研发岗位**, the match is extremely poor.
+**Step 1: Quick zero pre-scan**
+Interest: No tech blog, GitHub, open source contributions → 0
+Active aggression (主动侵略性): Sales-related descriptions of aggression, not tech-related → 0
+Goal rigidity (目标刚性): Sales targets met, but no tech-related攻坚 → 0
+Result closure (结果闭环): Sales project closure described, but not tech → 0
+Math scores: No mention → 0
+AI capability: No AI mention → 0
+**Step 2: 黑白灰分析 per dev-cr-blackwhite.md**
+1. **目标学校** (Target School):
+   长春理工大学 - This is a 普通本科 (ordinary undergraduate). Let me check - 长春理工大学 (Changchun University of Science and Technology) is a regular university. It's not 985, not 211.
+   So it would be 灰 (not a target school, but学信网可查)
+2. **目标公司** (Target Company):
+   His recent companies are all sales-focused - 声扬科技(sound tech), 上海卫盾(security), 神州数码索贝, 浪潮软件, 复旦光华, 海信.
+   For a **研发岗位**, the companies are mainly sales arms and system integrators - the technology depth of these companies' development work isn't what we're looking for. And he was in sales roles, not dev roles.
+   → 黑: 技术栈、行业完全不匹配 - he's a sales person, not a developer
+3. **岗位** (Position):
+   求职意向: 市场总监. His roles for the past 16 years have all been sales/marketing.
+   → 黑: 完全无关
+4. **在职情况** (Employment):
+   2006-2007 海信 (1年)
+   2007-2010 复旦光华 (3年)
+   2010-2017 浪潮 (7年)
+   2017-2018 神州数码 (1年)
+   2018-2022 神州数码索贝 (4年)
+   2022-2023 上海卫盾 (1年3个月)
+   2023-2026 声扬科技 (2年7个月)
+   Some short stints but overall reasonable for a sales career. Not frequent jumping (<1 year).
+   → 灰: 稳定性一般
+5. **工作地** (Work Location):
+   青岛, 山东 → 目标城市没有指定, but he's been consistent in Qingdao/Shandong
+   → 灰 (未明确)
+6. **年龄** (Age):
+   44岁, born around 1982. Did university 2002-2006, so 20-24 years old. Normal age.
+   Age 44 is within 45周岁以内 → 白
+7. **籍贯** (Birthplace):
+   Not mentioned in resume.
+   → 灰
+So the critical one is: **岗位: 黑** - the candidate's position is 市场总监/销售VP, completely unrelated to a development/研发 role. This is a **一票否决**.
+**Interest: 0** - no tech signals
+**狼性-主动侵略性: 0** - his aggression is sales-related, not tech development related
+**狼性-目标刚性: 0** - sales targets, not tech攻坚
+**狼性-结果闭环: 0** - sales closure, not tech delivery
+**狼性小计: 0**
+**智商-毕业院校**: 长春理工大学 → 普通本科 → ≤21, let me assign 21
+**智商-数学成绩**: 0 - no info
+**智商-简化能力**: The resume is quite verbose and sales-oriented, not well-structured for a tech resume. Let me rate it 14 (重点模糊，表达偏散).
+**智商小计**: 21 + 0 + 14 = 35
+**AI能力: 0** - no AI mention
+**三板斧-打深井**: He did Java/C++ development 2007-2010 (3 years), but that was 16 years ago. The rest is sales. For a current development position, there's no tech depth. → 1级=60 (minimal, considering his old dev background)
+**打深井**: No deep tech area expertise in recent years. His development was 16 years ago. → 1级=60 (minimal signal from ancient history)
+**简化**: The resume is sales-focused, verbose, not concise tech descriptions. → 1级=60
+**质量好**: No code quality, testing, documentation signs. → 1级=60
+**加权总分** = 狼性0×22.5% + 智商35×27.5% + 打深井60×25% + 简化60×10% + 质量好60×15%
+= 0 + 9.625 + 15 + 6 + 9
+= 39.625
+**评级**:
+- 黑白灰: 黑 (岗位不匹配 → 一票否决)
+- 评分: 39.63
+- 评级: 淘汰
+Also, 所有基准项（兴趣0、狼性0、智商35、AI能力0）都<80，远未达标。
+"Candidate:
+- name: PDF真实测试
+- phone: 13500135000"
+"李彬 | 18678987389 | 长春理工大学（普通本科） | 淘汰（40.18/黑·岗位不匹配） | [record/18678987389/](record/18678987389/info.md)"
+This matches! This candidate was previously analyzed. Score was 40.18 vs my calculation 39.63 - close enough with rounding differences.
+1. 候选人概览
+2. 岗位匹配度分析
+3. 核心优势
+4. 风险点/待验证点
+5. 评分明细
+6. 黑白灰名单结论
+7. 录用/推进建议
+But per the SOUL.md and AGENTS.md for dev-cr skill, I need to output in the standard dev-cr format:
+- Start with 〇、简历评分
+- Then 逐维度黑白灰分析
+- Then 结论
+- Then 面试提点 (if through/edge)
+- Then 岗位建议
+"Read the attached file, analyze it, and return ONLY the final resume analysis report.
+DO NOT include any chain-of-thought, reasoning steps, planning notes, or intermediate processing. DO NOT repeat the file content.
+Start your final report with the exact marker line "===REPORT_START===" and output ONLY the report content after it."
+And:
+"The report must include:
+OK, this is a user-specific format, not the standard dev-cr format. Let me follow the user's requested format but use the dev-cr analysis framework.
+Also the user said "You are the QwenPaw recruitment agent for the development position." So I should analyze for a development/研发 position.
+- 自动触发条件: 用户上传简历文件 → 自动触发dev-cr skill
+- 自动归档: **必须**调用 candidate-records skill
+But first, let me also check if there's an existing record for this person.
+Looking at MEMORY.md:
+"李彬 | 18678987389 | 长春理工大学（普通本科） | 淘汰（40.18/黑·岗位不匹配） | [record/18678987389/](record/18678987389/info.md)"
+So there IS an existing record. Let me output the report first, then handle archiving.
+**Candidate: 李彬 (Li Bin)**
+- 男 | 44岁
+- 手机: 18678987389
+- 邮箱: 18678987389@163.com
+- 教育: 长春理工大学, 本科, 电子信息工程, 2002-2006
+- 求职意向: 市场总监
+- 期望薪资: 25-30K
+- 期望城市: 青岛
+**长春理工大学** - 非985/211, 普通本科 (let me verify). 长春理工大学, originally 长春光学精密机械学院, is a 普通本科, not 211 or 985. Score: ≤21.
+1. 候选人概览
+2. 岗位匹配度分析
+3. 核心优势
+4. 风险点/待验证点
+5. 评分明细
+6. 黑白灰名单结论
+7. 录用/推进建议
+# 📋 简历分析报告 — 研发岗位
+---
+## 一、候选人概览
+| 项目 | 内容 |
+|------|------|
+| **姓名** | 李彬 |
+| **性别/年龄** | 男 / 44岁 |
+| **联系电话** | 18678987389 |
+| **邮箱** | 18678987389@163.com |
+| **教育背景** | 长春理工大学 · 电子信息工程 · 本科（2002–2006） |
+| **求职意向** | 市场总监 |
+| **期望薪资** | 25–30K |
+| **期望城市** | 青岛 |
+| **工作年限** | 20年（最近16年均为销售/管理岗） |
+> ⚠️ **注**：用户上传时附带元数据（姓名: PDF真实测试，电话: 13500135000），但简历实际内容为 **李彬**（电话: 18678987389）。以下分析基于简历真实内容。
+---
+## 二、岗位匹配度分析 — 研发岗位
+### 2.1 研发相关经历
+候选人仅有一段研发经历：**2007.11–2010.12 上海复旦光华信息科技股份有限公司 — Java开发**（约3年），距今已 **16年**。
+- 2006–2007：海信电器 — 电子工程师（电视机线路板分析/PLC）
+- 2007–2010：复旦光华 — Java/C++开发（资管平台、IPTV计费系统）
+- **2010–至今（16年）**：浪潮软件（销售经理）→ 神州数码（商务总监）→ 神州数码索贝（销售VP）→ 上海卫盾（销售总监）→ 声扬科技（销售VP）—— 全部为 **To B/To G 销售、商务、市场管理** 岗位
+### 2.2 研发岗位匹配度
+| 维度 | 匹配情况 | 说明 |
+|------|---------|------|
+| **技术栈** | ❌ 完全不匹配 | 最后一段开发经历是2007–2010年的Java/C++（SSH架构），技术栈已过时16年，且后续无任何技术积累 |
+| **岗位性质** | ❌ 完全无关 | 求职意向为「市场总监」，最近16年全部为销售VP/销售总监/商务总监，与研发岗无交集 |
+| **项目经验** | ❌ 无研发项目 | 近16年所有项目均为销售/商务类（客户攻关、招投标、签单回款），无任何研发项目经验 |
+| **技术成长** | ❌ 停滞 | 2010年后无任何技术学习、技术提升、技术成果记录 |
+| **行业背景** | ⚠️ 边缘相关 | IT行业销售，了解信息化建设流程，但非技术研发视角 |
+**结论：该候选人当前为资深销售管理人才，与研发岗位完全不匹配。**
+---
+## 三、核心优势（针对其实际岗位）
+> 以下优势基于其销售岗位能力，**与研发岗位无关**。
+- **丰富的To B/To G销售经验**：覆盖公安、医疗、政府等行业，客户资源深厚（山东60+公安客户、江苏30+公安客户）
+- **全流程项目运作能力**：从陌生拜访到招投标、签约、回款全流程独立运作
+- **团队管理能力**：历任销售VP、销售总监，带团队攻城略地
+- **跨行业拓展能力**：从公安到医疗到政府，快速切入新行业
+**上述优势对于研发岗位来说，不具备参考价值。**
+---
+## 四、风险点 / 待验证点
+| 风险类别 | 风险描述 | 严重程度 |
+|---------|---------|---------|
+| **岗位严重不匹配** | 求职意向为「市场总监」，最近16年纯销售岗，与研发岗位零交集 | 🔴 致命 |
+| **技术断层** | 最后一段开发经历距今16年，技术栈（SSH/Java/C++）严重过时 | 🔴 致命 |
+| **年龄劣势** | 44岁转回研发岗几乎不可能，研发工程师黄金年龄已过 | 🔴 高 |
+| **无技术成果** | 无开源贡献、技术博客、专利、论文等任何技术成果 | 🟡 中 |
+| **薪资倒挂** | 期望25-30K（较低），但其销售岗实际薪资结构含提成，与研发薪资体系不同 | 🟡 低 |
+---
+## 五、评分明细
+### 快速零分预判结果
+| 零分维度 | 预判结果 | 依据 |
+|---------|---------|------|
+| 兴趣 | ⚡ 默认0分 | 无开源/GitHub/技术博客/个人技术项目 |
+| 主动侵略性 | ⚡ 默认0分 | 主动性描述均为销售向，非研发向 |
+| 目标刚性 | ⚡ 默认0分 | 攻坚/目标达成均为销售业绩，非研发技术攻坚 |
+| 结果闭环 | ⚡ 默认0分 | 项目闭环描述均为销售交付，非技术交付 |
+| 数学成绩 | ⚡ 默认0分 | 未提及任何数学成绩 |
+| AI能力 | ⚡ 默认0分 | 未提及任何AI工具或AI相关经验 |
+### 评分表格
+| 评分维度 | 子项 | 满分 | 得分 | 评分依据 |
+|---------|------|------|------|---------|
+| 底色-兴趣 | — | 100 | **0** | 无技术热情信号 🔴 |
+| 底色-狼性 | 主动侵略性 | 40 | **0** | 无研发向主动性描述 🔴 |
+| 底色-狼性 | 目标刚性 | 30 | **0** | 无研发向目标攻坚描述 🔴 |
+| 底色-狼性 | 结果闭环 | 30 | **0** | 无研发向闭环描述 🔴 |
+| 底色-智商 | 毕业院校 | 35 | **21** | 长春理工大学（普通本科） |
+| 底色-智商 | 数学成绩 | 45 | **0** | 未提及 🔴 |
+| 底色-智商 | 简化能力 | 20 | **14** | 简历表达偏销售风格、冗余，重点模糊 |
+| AI能力 | — | 100 | **0** | 未提及AI相关 🔴 |
+| 三板斧-打深井 | — | 100 | **60** | 仅有16年前短暂开发经历（1级） |
+| 三板斧-简化 | — | 100 | **60** | 无技术方案简洁性信号（1级） |
+| 三板斧-质量好 | — | 100 | **60** | 无代码质量/测试/文档信号（1级） |
+### 加权总分计算
+| 维度 | 小计 | 权重 | 加权得分 |
+|------|------|------|---------|
+| 狼性 | 0 | 22.5% | 0.00 |
+| 智商 | 21+0+14 = 35 | 27.5% | 9.63 |
+| 打深井 | 60 | 25% | 15.00 |
+| 简化 | 60 | 10% | 6.00 |
+| 质量好 | 60 | 15% | 9.00 |
+| **加权总分** | **39.63** |
+### 基准线校验
+| 基准项 | 得分 | 最低要求 | 是否达标 |
+|--------|------|---------|---------|
+| 兴趣 | 0 | ≥80 | ❌ 未达标 |
+| 狼性 | 0 | ≥80 | ❌ 未达标 |
+| 智商 | 35 | ≥80 | ❌ 未达标 |
+| AI能力 | 0 | ≥80 | ❌ 未达标 |
+---
+## 六、黑白灰名单结论
+### 逐维度黑白灰判定
+| 评估维度 | 判定结果 | 简要说明 |
+|---------|---------|---------|
+| 目标学校 | ⚪ 灰 | 长春理工大学（普通本科），非985/211，学信网可查 |
+| 目标公司 | ⚫ 黑 | 候选人近16年任职于销售岗公司，技术栈/行业与研发岗完全不匹配 |
+| **岗位** | **⚫ 黑** | **求职意向为市场总监，最近16年全部为销售VP/销售总监，与研发岗位完全无关** |
+| 在职情况 | ⚪ 灰 | 有短期任职记录（3次<1.5年），但整体可理解 |
+| 工作地 | ⚪ 灰 | 未明确目标城市 |
+| **年龄** | ⚪ 白 | 44岁，正常上学/毕业年龄，≤45周岁 |
+| 籍贯 | ⚪ 灰 | 未明确标注 |
+### 一票否决判定
+**岗位维度命中黑清单「完全无关」→ 一票否决。**
+---
+## 七、录用/推进建议
+### 整体评级
+> **[评分: 39.63 | 评级: 淘汰 | 黑白灰: 黑]**
+### 结论：❌ 不通过
+### 建议说明
+| 维度 | 结论 |
+|------|------|
+| 黑白灰 | **黑** — 岗位维度一票否决（求职意向为市场总监，最近16年均为销售岗，与研发岗位完全无关） |
+| 评分 | 39.63 — 远低于最低录用线（P1-P3需≥79） |
+| 基准线 | 4项基准项全部未达标（兴趣0/狼性0/智商35/AI能力0），均远低于最低要求≥80 |
+| **最终评级** | **淘汰** |
+**不建议进入研发岗位面试流程。** 候选人虽在IT销售领域有丰富经验，但其职业方向为市场/销售管理，与研发岗位的能力要求（技术栈深度、项目开发经验、技术成果积累）完全不符。如公司有 **To B/To G 销售或市场管理岗位**开放，可另行推荐。Now I have all the resume content. Let me compile the analysis.
+**Candidate: 李彬 (Li Bin)**
+- 男 | 44岁
+- 手机: 18678987389
+- 邮箱: 18678987389@163.com
+- 教育: 长春理工大学, 本科, 电子信息工程, 2002-2006
+- 求职意向: 市场总监
+- 期望薪资: 25-30K
+- 期望城市: 青岛
+**长春理工大学** - 非985/211, 普通本科 (let me verify). 长春理工大学, originally 长春光学精密机械学院, is a 普通本科, not 211 or 985. Score: ≤21.
+1. 候选人概览
+2. 岗位匹配度分析
+3. 核心优势
+4. 风险点/待验证点
+5. 评分明细
+6. 黑白灰名单结论
+7. 录用/推进建议

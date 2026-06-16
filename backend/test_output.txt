@@ -1,0 +1,14 @@
+Test 1: Module imports
+  PASS
+Test 2: Pure JSON extraction
+  PASS
+Test 3: JSON with preamble
+  PASS
+Test 4: JSON in code fences
+  PASS
+Test 5: Multiple JSON objects
+Traceback (most recent call last):
+  File "D:\develop\ai-recruitment-judge\backend\test_refactor.py", line 38, in <module>
+    assert r4 and r4.get("schema_version") == "resume_screening.v1"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

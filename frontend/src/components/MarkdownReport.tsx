@@ -1,8 +1,6 @@
-import { Card, Typography, Empty } from 'antd';
+import { Empty } from 'antd';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-
-const { Title } = Typography;
 
 interface Props {
   content: string;
@@ -13,24 +11,26 @@ interface Props {
 export default function MarkdownReport({ content, title = 'AI报告', height }: Props) {
   if (!content) {
     return (
-      <Card size="small">
+      <div className="report-reader report-reader--empty">
         <Empty description="暂无报告" />
-      </Card>
+      </div>
     );
   }
 
   return (
-    <Card
-      size="small"
-      title={<span style={{ fontSize: 14, fontWeight: 600 }}>{title}</span>}
-      style={{ marginBottom: 16 }}
-      styles={{ body: { padding: '12px 16px', ...(height ? { maxHeight: height, overflow: 'auto' } : {}) } }}
-    >
-      <div className="report-markdown">
+    <section className="report-reader">
+      <div className="report-reader__header">
+        <span>{title}</span>
+        <span>AI 生成</span>
+      </div>
+      <div
+        className="report-reader__body report-markdown"
+        style={height ? { maxHeight: height, overflow: 'auto' } : undefined}
+      >
         <ReactMarkdown remarkPlugins={[remarkGfm]}>
           {content}
         </ReactMarkdown>
       </div>
-    </Card>
+    </section>
   );
 }

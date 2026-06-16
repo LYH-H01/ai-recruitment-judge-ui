@@ -5,9 +5,10 @@ import {
 } from 'antd';
 import {
   UploadOutlined, FileTextOutlined, ThunderboltOutlined, PlusOutlined,
-  UserOutlined, InboxOutlined, SendOutlined,
+  UserOutlined, InboxOutlined, SendOutlined, FileAddOutlined,
   UserAddOutlined, PaperClipOutlined,
 } from '@ant-design/icons';
+import mammoth from 'mammoth';
 import { getCandidates, createCandidate } from '../api/candidates';
 import { getResumes, uploadResume, analyzeResume } from '../api/resumes';
 import { getInterviews, createInterview, evaluateInterview } from '../api/interviews';
@@ -20,10 +21,15 @@ import { ROUND_TYPES } from '../types/interview';
 import MarkdownReport from '../components/MarkdownReport';
 import ScoreTable from '../components/ScoreTable';
 import TaskStatus from '../components/TaskStatus';
+import ReadablePreview from '../components/ReadablePreview';
 
 const { Title, Text } = Typography;
 const { TextArea } = Input;
 const { Dragger } = Upload;
+
+function resumeFileUrl(fileAssetId: number | null) {
+  return fileAssetId ? `/api/v1/files/${fileAssetId}` : '';
+}
 
 export default function Workspace() {
   const { message } = App.useApp();
@@ -43,6 +49,7 @@ export default function Workspace() {
     transcript_text: '',
   });
   const [submittingInterview, setSubmittingInterview] = useState(false);
+  const [interviewFileReading, setInterviewFileReading] = useState(false);
 
   // Create candidate modal
   const [createModalOpen, setCreateModalOpen] = useState(false);
@@ -121,8 +128,46 @@ export default function Workspace() {
       const result = await analyzeResume(selectedCandidateId, resumeId);
       setCurrentTaskId(result.task_id);
       message.success('AI分析任务已创建');
-    } catch {
-      message.error('创建分析任务失败');
+    } catch (err: any) {
+      setAnalyzingResumeId(null);
+      message.error(err?.response?.data?.detail || err?.message || '创建分析任务失败');
+    }
+  };
+
+  // 面试文本文件上传解析（支持 txt / md / docx）
+  const handleInterviewFileUpload = async (file: File) => {
+    const fileName = file.name.toLowerCase();
+    try {
+      setInterviewFileReading(true);
+
+      if (fileName.endsWith('.docx')) {
+        // 用 mammoth.js 提取 docx 文本
+        const arrayBuffer = await file.arrayBuffer();
+        const result = await mammoth.extractRawText({ arrayBuffer });
+        const text = result.value.trim();
+        if (!text) {
+          message.warning('未能从该 docx 文件中提取到文本，请尝试复制粘贴');
+          return;
+        }
+        setInterviewForm(f => ({ ...f, transcript_text: text }));
+        message.success(`已读取 "${file.name}" 中的文本 (${text.length} 字符)`);
+      } else if (fileName.endsWith('.md') || fileName.endsWith('.txt')) {
+        // 直接读取文本文件
+        const text = await file.text();
+        if (!text.trim()) {
+          message.warning('文件内容为空');
+          return;
+        }
+        setInterviewForm(f => ({ ...f, transcript_text: text }));
+        message.success(`已读取 "${file.name}" 中的文本 (${text.length} 字符)`);
+      } else {
+        message.warning('暂不支持该格式，请使用 .txt / .md / .docx 格式');
+      }
+    } catch (err) {
+      console.error('读取面试文件失败:', err);
+      message.error(`读取文件 "${file.name}" 失败`);
+    } finally {
+      setInterviewFileReading(false);
     }
   };
 
@@ -182,11 +227,11 @@ export default function Workspace() {
       </div>
 
       {/* ===================== 候选人选择器 ===================== */}
-      <Card size="small" style={{ marginBottom: 16, background: '#f8f9fc' }}>
+      <Card size="small" className="selector-card" style={{ marginBottom: 18 }}>
         <Row gutter={[16, 8]} align="middle">
           <Col flex="auto">
             <Space wrap>
-              <UserOutlined style={{ fontSize: 16, color: 'var(--color-navy)' }} />
+              <UserOutlined style={{ fontSize: 16, color: 'var(--color-primary)' }} />
               <Text strong>选择候选人：</Text>
               <Select
                 showSearch
@@ -208,7 +253,7 @@ export default function Workspace() {
                 <>
                   <Tag>{selectedCandidate.position_type}</Tag>
                   {selectedCandidate.total_score != null && (
-                    <Text style={{ fontWeight: 700, color: selectedCandidate.total_score >= 80 ? '#52c41a' : '#faad14' }}>
+                    <Text style={{ fontWeight: 700, color: selectedCandidate.total_score >= 80 ? 'var(--color-primary)' : '#faad14' }}>
                       {selectedCandidate.total_score}分
                     </Text>
                   )}
@@ -230,20 +275,21 @@ export default function Workspace() {
         </Card>
       ) : (
         <Spin spinning={loadingData}>
-          <Row gutter={16}>
+          <Row gutter={[18, 18]}>
 
             {/* ===================== 左栏：简历管理 ===================== */}
-            <Col span={12}>
+            <Col xs={24} xl={12} className="workbench-column">
               {/* --- 简历上传区（直接展示） --- */}
               <Card
                 size="small"
-                style={{ marginBottom: 16, borderStyle: 'dashed' }}
+                className="upload-panel"
+                style={{ marginBottom: 16 }}
                 styles={{
                   body: { padding: 16 },
                 }}
               >
                 <Space style={{ marginBottom: 12 }}>
-                  <PaperClipOutlined style={{ fontSize: 16, color: 'var(--color-amber-dark)' }} />
+                  <PaperClipOutlined style={{ fontSize: 16, color: 'var(--color-primary)' }} />
                   <Text strong style={{ fontSize: 14 }}>上传简历</Text>
                   <Text type="secondary">支持 PDF / DOC / DOCX / TXT</Text>
                 </Space>
@@ -256,7 +302,7 @@ export default function Workspace() {
                     return { abort: () => {} };
                   }}
                   disabled={uploading}
-                  style={{ background: '#fafafa' }}
+                  style={{ background: '#f8fbff' }}
                 >
                   {uploading ? (
                     <Spin><div style={{ padding: 40, textAlign: 'center' }}>上传中...</div></Spin>
@@ -277,9 +323,10 @@ export default function Workspace() {
               {/* --- 已有简历列表 --- */}
               <Card
                 size="small"
+                className="report-list-card"
                 title={
                   <Space>
-                    <FileTextOutlined style={{ color: 'var(--color-amber-dark)' }} />
+                    <FileTextOutlined style={{ color: 'var(--color-primary)' }} />
                     <span>已有简历</span>
                     <Tag>{resumes.length}</Tag>
                   </Space>
@@ -291,13 +338,7 @@ export default function Workspace() {
                   resumes.map((resume) => {
                     const scores = parseScores(resume.ai_result_json);
                     return (
-                      <div key={resume.id} style={{
-                        border: '1px solid var(--color-border)',
-                        borderRadius: 8,
-                        padding: 12,
-                        marginBottom: 12,
-                        background: '#fafafa',
-                      }}>
+                      <div key={resume.id} className="record-surface">
                         <Space style={{ marginBottom: 8, width: '100%', justifyContent: 'space-between' }}>
                           <Space>
                             <FileTextOutlined />
@@ -310,7 +351,7 @@ export default function Workspace() {
                             {resume.total_score != null && (
                               <Text style={{
                                 fontWeight: 700,
-                                color: resume.total_score >= 80 ? '#52c41a'
+                                color: resume.total_score >= 80 ? 'var(--color-primary)'
                                   : resume.total_score >= 60 ? '#faad14' : '#ff4d4f',
                               }}>
                                 {resume.total_score}分
@@ -335,6 +376,7 @@ export default function Workspace() {
                             <TaskStatus
                               taskId={currentTaskId}
                               onComplete={() => { fetchData(); setCurrentTaskId(null); setAnalyzingResumeId(null); }}
+                              onError={() => { setAnalyzingResumeId(null); }}
                             />
                           </div>
                         )}
@@ -349,21 +391,25 @@ export default function Workspace() {
                             )}
                           </div>
                         ) : (
-                          resume.raw_text && (
+                          resume.file_asset_id && (
                             <div>
-                              <Text type="secondary" style={{ fontSize: 12 }}>简历文本预览</Text>
-                              <div style={{
-                                maxHeight: 200,
-                                overflow: 'auto',
-                                padding: 8,
-                                background: '#fff',
-                                borderRadius: 6,
-                                marginTop: 4,
-                                fontSize: 13,
-                                lineHeight: 1.6,
-                                whiteSpace: 'pre-wrap',
-                              }}>
-                                {resume.raw_text}
+                              <div className="reading-preview">
+                                <div className="reading-preview__header">
+                                  <span>原始简历预览</span>
+                                </div>
+                                <div className="reading-preview__body" style={{ maxHeight: 320, padding: 12 }}>
+                                <iframe
+                                  title={`resume-${resume.id}`}
+                                  src={resumeFileUrl(resume.file_asset_id)}
+                                  style={{
+                                    width: '100%',
+                                    height: 260,
+                                    border: '1px solid var(--color-border)',
+                                    borderRadius: 6,
+                                    background: '#fff',
+                                  }}
+                                />
+                                </div>
                               </div>
                             </div>
                           )
@@ -376,20 +422,55 @@ export default function Workspace() {
             </Col>
 
             {/* ===================== 右栏：面试管理 ===================== */}
-            <Col span={12}>
+            <Col xs={24} xl={12} className="workbench-column">
               {/* --- 面试录入区（直接展示） --- */}
               <Card
                 size="small"
-                style={{ marginBottom: 16, borderStyle: 'dashed' }}
+                className="upload-panel"
+                style={{ marginBottom: 16 }}
                 styles={{
                   body: { padding: 16 },
                 }}
               >
                 <Space style={{ marginBottom: 12 }}>
-                  <PlusOutlined style={{ fontSize: 16, color: '#52c41a' }} />
+                  <PlusOutlined style={{ fontSize: 16, color: 'var(--color-primary)' }} />
                   <Text strong style={{ fontSize: 14 }}>录入面试文本</Text>
-                  <Text type="secondary">填写面试记录后提交，AI自动评价</Text>
+                  <Text type="secondary">填写或上传面试记录后提交，AI自动评价</Text>
                 </Space>
+
+                {/* 面试文件拖拽上传区 */}
+                <Dragger
+                  name="interview-file"
+                  accept=".txt,.md,.docx"
+                  showUploadList={false}
+                  customRequest={({ file }) => {
+                    handleInterviewFileUpload(file as File);
+                    return { abort: () => {} };
+                  }}
+                  disabled={interviewFileReading}
+                  style={{
+                    background: '#f8fbff',
+                    borderColor: '#bfdbfe',
+                    marginBottom: 12,
+                    padding: 8,
+                  }}
+                >
+                  {interviewFileReading ? (
+                    <Spin><div style={{ padding: 20, textAlign: 'center' }}>读取文件中...</div></Spin>
+                  ) : (
+                    <>
+                      <p className="ant-upload-drag-icon">
+                        <FileAddOutlined style={{ color: 'var(--color-primary)' }} />
+                      </p>
+                      <p className="ant-upload-text" style={{ fontSize: 13 }}>
+                        点击或拖拽面试文本文件（自动填入下方输入框）
+                      </p>
+                      <p className="ant-upload-hint">
+                        支持 .txt、.md、.docx 格式 — 上传后仍可编辑
+                      </p>
+                    </>
+                  )}
+                </Dragger>
 
                 <Space direction="vertical" style={{ width: '100%' }}>
                   <Row gutter={12}>
@@ -428,7 +509,6 @@ export default function Workspace() {
                         icon={<SendOutlined />}
                         loading={submittingInterview}
                         onClick={handleCreateInterview}
-                        style={{ background: '#52c41a', borderColor: '#52c41a' }}
                       >
                         提交并AI评价
                       </Button>
@@ -440,9 +520,10 @@ export default function Workspace() {
               {/* --- 已有面试记录 --- */}
               <Card
                 size="small"
+                className="report-list-card"
                 title={
                   <Space>
-                    <FileTextOutlined style={{ color: '#52c41a' }} />
+                    <FileTextOutlined style={{ color: 'var(--color-primary)' }} />
                     <span>面试记录</span>
                     <Tag>{interviews.length}</Tag>
                   </Space>
@@ -454,13 +535,7 @@ export default function Workspace() {
                   interviews.map((iv) => {
                     const scores = parseScores(iv.ai_result_json);
                     return (
-                      <div key={iv.id} style={{
-                        border: '1px solid var(--color-border)',
-                        borderRadius: 8,
-                        padding: 12,
-                        marginBottom: 12,
-                        background: '#fafafa',
-                      }}>
+                      <div key={iv.id} className="record-surface">
                         <Space style={{ marginBottom: 8, width: '100%', justifyContent: 'space-between' }}>
                           <Space>
                             <span style={{ fontWeight: 600 }}>{iv.round_name}</span>
@@ -469,7 +544,7 @@ export default function Workspace() {
                             {iv.total_score != null && (
                               <Text style={{
                                 fontWeight: 700,
-                                color: iv.total_score >= 80 ? '#52c41a'
+                                color: iv.total_score >= 80 ? 'var(--color-primary)'
                                   : iv.total_score >= 60 ? '#faad14' : '#ff4d4f',
                               }}>
                                 {iv.total_score}分
@@ -498,22 +573,11 @@ export default function Workspace() {
                             )}
                           </div>
                         ) : (
-                          <div>
-                            <Text type="secondary" style={{ fontSize: 12 }}>面试文本</Text>
-                            <div style={{
-                              maxHeight: 200,
-                              overflow: 'auto',
-                              padding: 8,
-                              background: '#fff',
-                              borderRadius: 6,
-                              marginTop: 4,
-                              fontSize: 13,
-                              lineHeight: 1.6,
-                              whiteSpace: 'pre-wrap',
-                            }}>
-                              {iv.transcript_text || '暂无面试文本'}
-                            </div>
-                          </div>
+                          <ReadablePreview
+                            title="面试文本"
+                            content={iv.transcript_text}
+                            emptyText="暂无面试文本"
+                          />
                         )}
                       </div>
                     );

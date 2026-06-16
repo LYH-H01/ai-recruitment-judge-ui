@@ -1,0 +1,50 @@
+### 五、岗位建议
+该候选人背景为资深IT行业销售管理人才，拥有丰富的公安、医疗、政府行业客户资源和项目经验。**建议推荐至销售类岗位**（如销售总监、大客户经理、区域销售负责人等方向），不适合研发类岗位。Now I have the full resume content. Let me now compile all the analysis results and output the report.
+Key facts:
+- 姓名：李彬
+- 电话：18678987389
+- 年龄：44岁
+- 教育：长春理工大学 本科 电子信息工程(移动互联网应用方向) 2002-2006
+- 求职意向：市场总监
+- 期望薪资：25-30K
+- 期望城市：青岛
+- 工作时长：20年
+**岗位匹配度分析：** 该候选人求职意向是"市场总监"，工作经历全部是销售/市场/商务类岗位。虽然早期有短暂的技术开发经历（2006-2007电子工程师，2007-2010 Java开发），但后续14年的工作经历全部是销售管理/商务方向。与研发岗位完全不匹配。
+**黑白灰分析：**
+1. 目标学校：灰（长春理工大学，普通本科）
+2. 目标公司：灰（IT系统集成/解决方案公司，非技术型研发公司）
+3. 岗位：黑（市场总监/销售，完全无关）
+4. 在职情况：白（稳定，近3年≤2次跳槽）
+5. 工作地：白（青岛）
+6. 年龄：白（44岁，<45）
+7. 籍贯：灰（无信息）
+**一票否决：** 岗位维度命中黑清单 → 淘汰
+**评分分析：**
+- 兴趣：0分（无技术兴趣信号，简历主要是销售内容）
+- 狼性-主动侵略性：30分（有销售主动破局描述）
+- 狼性-目标刚性：24分（有完成目标描述）
+- 狼性-结果闭环：24分（有闭环描述）
+- 狼性小计：78分
+- 智商-毕业院校：21分（长春理工大学，普通本科）
+- 智商-数学成绩：0分（无信息）
+- 智商-简化能力：16分（简历结构清晰但较冗长）
+- 智商小计：37分
+- AI能力：0分（无信息）
+- 打深井：60分（销售经历，非技术深耕）
+- 简化：60分（简历表达一般）
+- 质量好：60分（无技术质量相关描述）
+加权总分 = 78×22.5% + 37×27.5% + 60×25% + 60×10% + 60×15%
+= 17.55 + 10.175 + 15 + 6 + 9
+= 57.73
+评级：淘汰（黑+总分<60）
+Now let me organize the report. And also I need to handle the archiving.
+So I need to just output the report directly.
+And per the rules, after analysis I need to archive. Let me do the archiving after outputting the report.
+- 候选人概览
+- 岗位匹配度分析
+- 核心优势
+- 风险点/待验证点
+- 评分明细
+- 黑白灰名单结论
+- 录用/推进建议
+But the dev-cr SKILL.md specifies a specific output format. Since this is a dev-cr analysis request, I should follow the SKILL.md output format. But the user specifically listed what they want. Let me combine both - follow the dev-cr standardized format while covering all the user's requested sections.

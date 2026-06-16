@@ -1,11 +1,14 @@
 from fastapi import APIRouter, Depends, Query, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, or_, desc
+from sqlalchemy import select, func, or_, desc, delete as sa_delete
 from app.db.session import get_db
 from app.models.candidate import Candidate
 from app.models.resume import Resume
 from app.models.interview import Interview
 from app.models.evaluation_version import EvaluationVersion
+from app.models.ai_task import AiTask
+from app.models.file_asset import FileAsset
+from app.models.revision import RevisionMessage, RevisionSession
 from app.models.user import User
 from app.schemas.candidate import (
     CandidateCreate, CandidateUpdate, CandidateResponse,
@@ -220,16 +223,23 @@ async def delete_candidate(
     # 权限校验
     _check_candidate_permission(current_user, candidate)
 
-    # Manually delete related records
-    resumes_to_delete = await db.execute(select(Resume).where(Resume.candidate_id == candidate_id))
-    for r in resumes_to_delete.scalars().all():
-        await db.delete(r)
-    interviews_to_delete = await db.execute(select(Interview).where(Interview.candidate_id == candidate_id))
-    for iv in interviews_to_delete.scalars().all():
-        await db.delete(iv)
-    evals_to_delete = await db.execute(select(EvaluationVersion).where(EvaluationVersion.candidate_id == candidate_id))
-    for ev in evals_to_delete.scalars().all():
-        await db.delete(ev)
+    # Manually delete related records. The models do not define cascade
+    # relationships, so clear all candidate-owned rows before deleting candidate.
+    session_result = await db.execute(
+        select(RevisionSession.id).where(RevisionSession.candidate_id == candidate_id)
+    )
+    session_ids = list(session_result.scalars().all())
+    if session_ids:
+        await db.execute(
+            sa_delete(RevisionMessage).where(RevisionMessage.session_id.in_(session_ids))
+        )
+
+    await db.execute(sa_delete(RevisionSession).where(RevisionSession.candidate_id == candidate_id))
+    await db.execute(sa_delete(AiTask).where(AiTask.candidate_id == candidate_id))
+    await db.execute(sa_delete(EvaluationVersion).where(EvaluationVersion.candidate_id == candidate_id))
+    await db.execute(sa_delete(Interview).where(Interview.candidate_id == candidate_id))
+    await db.execute(sa_delete(Resume).where(Resume.candidate_id == candidate_id))
+    await db.execute(sa_delete(FileAsset).where(FileAsset.candidate_id == candidate_id))
     await db.delete(candidate)
     await db.commit()
 

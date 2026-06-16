@@ -1,14 +1,19 @@
+import logging
+import threading
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from app.db.session import get_db
 from app.models.interview import Interview
+from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 from app.models.candidate import Candidate
 from app.models.resume import Resume
 from app.models.ai_task import AiTask
 from app.schemas.interview import InterviewCreate, InterviewResponse, EvaluateRequest, EvaluateResponse
 from app.core.exceptions import NotFoundError
-from app.workers.ai_tasks import process_ai_task
+from app.workers.ai_tasks import normalize_position_type, process_ai_task
 
 router = APIRouter(prefix="/candidates/{candidate_id}/interviews", tags=["面试"])
 
@@ -20,7 +25,8 @@ async def create_interview(
     db: AsyncSession = Depends(get_db),
 ):
     result = await db.execute(select(Candidate).where(Candidate.id == candidate_id))
-    if not result.scalar_one_or_none():
+    candidate = result.scalar_one_or_none()
+    if not candidate:
         raise NotFoundError("候选人未找到")
 
     round_names = {"first": "初试", "second": "复试", "final": "终试"}
@@ -36,8 +42,6 @@ async def create_interview(
 
     # Update candidate status
     status_map = {"first": "interview_first", "second": "interview_second", "final": "interview_final"}
-    candidate_result = await db.execute(select(Candidate).where(Candidate.id == candidate_id))
-    candidate = candidate_result.scalar_one()
     candidate.status = status_map.get(data.round_type, candidate.status)
 
     await db.commit()
@@ -67,12 +71,16 @@ async def evaluate_interview(
     if not interview:
         raise NotFoundError("面试记录未找到")
 
+    candidate_result = await db.execute(select(Candidate).where(Candidate.id == candidate_id))
+    candidate = candidate_result.scalar_one()
+    position_type = normalize_position_type(candidate.position_type)
+
     task = AiTask(
         task_type="interview_evaluation",
         candidate_id=candidate_id,
         target_type="interview",
         target_id=interview_id,
-        position_type=req.position_type or "",
+        position_type=position_type,
         round_type=interview.round_type,
         status="pending",
         request_payload_json='{"status": "created"}',
@@ -81,8 +89,9 @@ async def evaluate_interview(
     await db.commit()
     await db.refresh(task)
 
-    # Dispatch to Celery worker
-    process_ai_task.delay(task.id)
+    # Always run task inline in a daemon thread (Celery/Redis not available in dev)
+    logger.info(f"Running task {task.id} in background thread")
+    threading.Thread(target=process_ai_task.run, args=(task.id,), daemon=True).start()
 
     return EvaluateResponse(task_id=task.id, status="pending", message="AI面试评价任务已创建")
 

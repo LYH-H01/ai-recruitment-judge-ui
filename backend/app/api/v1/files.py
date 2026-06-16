@@ -23,4 +23,5 @@ async def get_file(file_id: int, db: AsyncSession = Depends(get_db)):
         path=asset.storage_path,
         filename=asset.original_name,
         media_type=asset.mime_type or "application/octet-stream",
+        content_disposition_type="inline",
     )

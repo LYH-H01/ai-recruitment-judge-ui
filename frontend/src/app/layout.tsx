@@ -79,8 +79,8 @@ export default function AppLayout() {
         width={220}
         collapsedWidth={64}
         style={{
-          borderRight: '1px solid rgba(255,255,255,0.06)',
-          boxShadow: '2px 0 8px rgba(0,0,0,0.15)',
+          borderRight: '1px solid var(--color-border)',
+          boxShadow: '6px 0 28px rgba(37,99,235,0.06)',
         }}
       >
         <div
@@ -90,22 +90,22 @@ export default function AppLayout() {
             alignItems: 'center',
             justifyContent: 'center',
             gap: collapsed ? 0 : 10,
-            borderBottom: '1px solid rgba(255,255,255,0.06)',
+            borderBottom: '1px solid var(--color-border)',
             cursor: 'pointer',
             padding: collapsed ? 0 : '0 16px',
           }}
           onClick={() => navigate('/')}
         >
-          <SafetyCertificateOutlined style={{ fontSize: 26, color: '#f0b429' }} />
+          <SafetyCertificateOutlined style={{ fontSize: 26, color: 'var(--color-primary)' }} />
           {!collapsed && (
-            <Typography.Text style={{ color: '#fff', fontSize: 16, fontWeight: 700, whiteSpace: 'nowrap' }}>
+            <Typography.Text style={{ color: 'var(--color-text)', fontSize: 16, fontWeight: 700, whiteSpace: 'nowrap' }}>
               AI审美官
             </Typography.Text>
           )}
         </div>
 
         <Menu
-          theme="dark"
+          theme="light"
           mode="inline"
           selectedKeys={[selectedKey]}
           items={menuItems}
@@ -124,7 +124,7 @@ export default function AppLayout() {
             justifyContent: 'space-between',
             borderBottom: '1px solid var(--color-border)',
             height: 56,
-            boxShadow: '0 1px 4px rgba(0,0,0,0.04)',
+            boxShadow: '0 1px 14px rgba(37,99,235,0.05)',
           }}
         >
           <Button

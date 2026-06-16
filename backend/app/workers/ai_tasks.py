@@ -1,97 +1,351 @@
-import asyncio
+"""AI task worker — hybrid two-stage flow with structured validation and template rendering.
+
+Following the structured delivery plan:
+  1. QwenPaw generates analysis (follows its SKILL.md, as before)
+  2. Backend extracts structured JSON from the analysis (second stage)
+  3. Backend validates JSON against strict Pydantic schemas
+  4. Backend renders deterministic Markdown via templates (PRIMARY)
+  5. Falls back to cleaned QwenPaw markdown if validation fails
+
+Data flow:
+  Stage 1 (report) → QwenPaw → free-text markdown (follows SKILL.md)
+  Stage 2 (extract) → QwenPaw → structured JSON
+  Validation → Pydantic schema
+  Primary storage → template-rendered Markdown + validated JSON
+  Fallback storage → cleaned QwenPaw Markdown (if validation fails)
+"""
+
 import json
 import logging
-import httpx
-from sqlalchemy import create_engine, select, func
+import re
+import uuid
+
+from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
-from app.workers.celery_app import celery_app
+
 from app.core.config import settings
+from app.integrations.qwenpaw.agents import normalize_position_type, resolve_display_agent_id, resolve_qwenpaw_agent_id
+from app.integrations.qwenpaw.client import QwenpawClient
+from app.integrations.qwenpaw.report_renderer import render_interview_report, render_resume_report
+from app.integrations.qwenpaw.report_schema import (
+    ClassificationEnum,
+    InterviewRecommendationEnum,
+    RecommendationEnum,
+)
 from app.models.evaluation_version import EvaluationVersion
+from app.workers.celery_app import celery_app
 
 logger = logging.getLogger(__name__)
 
-DEEPSEEK_API_URL = "https://api.deepseek.com/chat/completions"
-DEEPSEEK_API_KEY = "sk-1a52148de5654085ba4acaab73eaeb49"
-DEEPSEEK_MODEL = "deepseek-chat"
+# ──────────────────────────────────────────────
+#  Display maps (English → Chinese for DB columns)
+# ──────────────────────────────────────────────
 
-# QwenPaw agent ID mapping by position type
-QWENPAW_AGENTS = {
-    "sales": "ZUSAez",
-    "development": "oq8ygz",
-    "delivery": "FwsvT4",
+_CLASSIFICATION_MAP = {
+    "whitelist": "白名单",
+    "graylist": "灰名单",
+    "blacklist": "黑名单",
+}
+
+_RESUME_RECOMMENDATION_MAP = {
+    "strong_recommend": "强烈推荐",
+    "recommend": "推荐",
+    "pending": "待定",
+    "not_recommend": "不推荐",
+}
+
+_INTERVIEW_RECOMMENDATION_MAP = {
+    "pass": "建议通过",
+    "next_round": "建议进入复试",
+    "pending": "待定",
+    "not_recommend": "不推荐",
 }
 
 
-def _fetch_agent_soul(agent_id: str) -> str:
-    """Fetch the agent's SOUL.md from QwenPaw to use as system prompt."""
-    try:
-        qwenpaw_base = settings.qwenpaw_base_url.rstrip("/")
-        ws_path = f"/root/.qwenpaw/workspaces/{agent_id}"
-        resp = httpx.get(
-            f"{qwenpaw_base}/api/workspace/files/SOUL.md?workspace={ws_path}",
-            timeout=10,
-        )
-        if resp.status_code == 200:
-            data = resp.json()
-            content = data.get("content", "")
-            if content:
-                logger.info(f"Loaded SOUL.md for agent '{agent_id}' ({len(content)} chars)")
-                return content
-        logger.warning(f"SOUL.md not found for agent '{agent_id}', using default prompt")
-    except Exception as e:
-        logger.warning(f"Failed to fetch SOUL.md for agent '{agent_id}': {e}")
-    return ""
+# ──────────────────────────────────────────────
+#  Core helpers
+# ──────────────────────────────────────────────
 
 
-def _call_deepseek(system_prompt: str, user_prompt: str) -> dict:
-    """Call DeepSeek API directly with system + user prompt."""
-    import httpx
-    resp = httpx.post(
-        DEEPSEEK_API_URL,
-        headers={
-            "Authorization": f"Bearer {DEEPSEEK_API_KEY}",
-            "Content-Type": "application/json",
-        },
-        json={
-            "model": DEEPSEEK_MODEL,
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-            "temperature": 0.3,
-            "max_tokens": 8192,
-        },
-        timeout=180,
-    )
-    resp.raise_for_status()
-    result = resp.json()
-    content = result["choices"][0]["message"]["content"]
-    # Try to extract JSON from markdown code block if present
-    content = content.strip()
-    if content.startswith("```"):
-        content = content.split("\n", 1)[-1]
-        content = content.rsplit("```", 1)[0].strip()
-    # If content is empty or not JSON, try to find JSON in the text
-    try:
-        return json.loads(content)
-    except (json.JSONDecodeError, ValueError):
-        # Try to find a JSON object in the content
-        import re
-        json_match = re.search(r'\{.*\}', content, re.DOTALL)
-        if json_match:
-            try:
-                return json.loads(json_match.group())
-            except (json.JSONDecodeError, ValueError):
-                pass
-        # If all else fails, wrap the content as a report
-        logger.warning(f"Could not parse DeepSeek response as JSON, wrapping raw content")
-        return {
-            "classification": "灰名单",
-            "recommendation": "待定",
-            "total_score": 60,
-            "report_markdown": content,
-            "scores": [],
+def _build_console_payload(user_id: str, session_prefix: str, prompt: str, extra_content: list[dict] | None = None) -> dict:
+    content = [
+        {
+            "type": "text",
+            "text": prompt,
         }
+    ]
+    if extra_content:
+        content.extend(extra_content)
+
+    return {
+        "channel": "console",
+        "user_id": user_id,
+        "session_id": f"{session_prefix}-{uuid.uuid4().hex}",
+        "input": [
+            {
+                "content": content
+            }
+        ],
+    }
+
+
+def _call_qwenpaw_agent(agent_id: str, payload: dict) -> dict:
+    client = QwenpawClient(
+        base_url=settings.qwenpaw_base_url,
+        timeout_seconds=settings.qwenpaw_timeout_seconds,
+        api_key=settings.qwenpaw_api_key,
+    )
+    return client.console_chat(agent_id=agent_id, payload=payload)
+
+
+def _upload_qwenpaw_file(agent_id: str, file_path: str, filename: str) -> dict:
+    client = QwenpawClient(
+        base_url=settings.qwenpaw_base_url,
+        timeout_seconds=settings.qwenpaw_timeout_seconds,
+        api_key=settings.qwenpaw_api_key,
+    )
+    return client.upload_file(agent_id=agent_id, file_path=file_path, filename=filename)
+
+
+# ──────────────────────────────────────────────
+#  JSON extraction from text
+# ──────────────────────────────────────────────
+
+
+def _extract_json(text: str) -> dict | None:
+    """Extract the best JSON object from raw model response text.
+
+    Strategy:
+      1. Direct json.loads() for clean JSON.
+      2. Strip code fences and find ALL JSON candidates.
+      3. Prefer the LAST candidate with 'schema_version' (structured output).
+      4. Fall back to the last valid JSON.
+      5. Fall back to any valid JSON.
+    """
+    clean = text.strip()
+    if not clean:
+        return None
+
+    # Direct parse
+    try:
+        return json.loads(clean)
+    except json.JSONDecodeError:
+        pass
+
+    # Find all JSON candidates
+    from app.integrations.qwenpaw.result_parser import _iter_json_candidates, _strip_code_fence
+
+    stripped = _strip_code_fence(clean)
+    all_candidates = list(_iter_json_candidates(stripped))
+
+    valid: list[dict] = []
+    for candidate_str in all_candidates:
+        try:
+            parsed = json.loads(candidate_str)
+            if isinstance(parsed, dict):
+                valid.append(parsed)
+        except json.JSONDecodeError:
+            continue
+
+    if not valid:
+        return None
+
+    # Priority 1: last candidate with schema_version
+    for cand in reversed(valid):
+        if cand.get("schema_version"):
+            return cand
+
+    # Priority 2: any candidate with classification/recommendation/total_score
+    for cand in reversed(valid):
+        if cand.get("classification") or cand.get("recommendation") or cand.get("total_score") is not None:
+            return cand
+
+    # Priority 3: last valid candidate
+    return valid[-1]
+
+
+# ──────────────────────────────────────────────
+#  JSON validation
+# ──────────────────────────────────────────────
+
+
+def _validate_and_render_resume(raw_json: dict) -> tuple[dict, str] | None:
+    """Validate raw JSON against ResumeScreeningResultV1 schema and render markdown.
+
+    Returns (validated_dict, markdown) on success, None on failure.
+    """
+    from app.integrations.qwenpaw.report_schema import ResumeScreeningResultV1
+
+    try:
+        validated = ResumeScreeningResultV1(**raw_json)
+        vd = validated.model_dump()
+        md = render_resume_report(vd)
+        return (vd, md)
+    except Exception as e:
+        logger.warning("Resume JSON validation failed: %s", e)
+        return None
+
+
+def _validate_and_render_interview(raw_json: dict) -> tuple[dict, str] | None:
+    """Validate raw JSON against InterviewEvaluationResultV1 schema and render markdown."""
+    from app.integrations.qwenpaw.report_schema import InterviewEvaluationResultV1
+
+    try:
+        validated = InterviewEvaluationResultV1(**raw_json)
+        vd = validated.model_dump()
+        md = render_interview_report(vd)
+        return (vd, md)
+    except Exception as e:
+        logger.warning("Interview JSON validation failed: %s", e)
+        return None
+
+
+# ──────────────────────────────────────────────
+#  Value normalization for DB columns
+# ──────────────────────────────────────────────
+
+
+def _normalize_resume_business_values(parsed: dict) -> dict:
+    """Convert English enum values to Chinese for DB storage."""
+    cls_val = str(parsed.get("classification", "")).strip().lower()
+    rec_val = str(parsed.get("recommendation", "")).strip().lower()
+
+    try:
+        ClassificationEnum(cls_val)
+        parsed["classification"] = _CLASSIFICATION_MAP.get(cls_val, cls_val)
+    except ValueError:
+        pass
+
+    try:
+        RecommendationEnum(rec_val)
+        parsed["recommendation"] = _RESUME_RECOMMENDATION_MAP.get(rec_val, rec_val)
+    except ValueError:
+        pass
+
+    return parsed
+
+
+def _normalize_interview_business_values(parsed: dict) -> dict:
+    """Convert English interview recommendation to Chinese for DB storage."""
+    rec_val = str(parsed.get("recommendation", "")).strip().lower()
+
+    try:
+        InterviewRecommendationEnum(rec_val)
+        parsed["recommendation"] = _INTERVIEW_RECOMMENDATION_MAP.get(rec_val, rec_val)
+    except ValueError:
+        pass
+
+    return parsed
+
+
+# ──────────────────────────────────────────────
+#  Prompts — Single stage: analyze per SKILL.md, then output JSON
+# ──────────────────────────────────────────────
+
+
+_RESUME_JSON_SCHEMA = """{
+  "schema_version": "resume_screening.v1",
+  "candidate_summary": "2-4 sentence summary of the candidate's background and overall assessment",
+  "classification": "whitelist | graylist | blacklist",
+  "recommendation": "strong_recommend | recommend | pending | not_recommend",
+  "total_score": 0-100,
+  "position_match": { "score": 0-100, "comment": "assessment of position fit" },
+  "scores": [
+    { "name": "dimension name", "score": 0-100, "max_score": 100, "comment": "comment" }
+  ],
+  "highlights": ["strength 1", "strength 2"],
+  "risk_points": ["concern 1", "concern 2"],
+  "interview_focus": ["question or area to probe"],
+  "evidence": [
+    { "type": "resume", "quote": "direct quote", "reason": "why this supports" }
+  ]
+}"""
+
+
+def _resume_report_prompt(position_type: str, candidate: dict) -> str:
+    return f"""You are a professional recruitment analyst for the {position_type} position.
+
+You have TWO tasks to complete in this single response:
+
+Task 1 — Follow your normal analysis process (your SKILL.md) to thoroughly analyze the attached resume. Complete ALL steps your SKILL.md requires, including any report output and archiving.
+
+Task 2 — After EVERYTHING in Task 1 is done, at the VERY END of your response, output a JSON object with the structured results. Do this as the final step, after all other output.
+
+JSON schema for Task 2:
+{_RESUME_JSON_SCHEMA}
+
+Supported enums:
+- classification: "whitelist" | "graylist" | "blacklist"
+- recommendation: "strong_recommend" | "recommend" | "pending" | "not_recommend"
+- evidence.type: "resume"
+
+IMPORTANT: Complete ALL of Task 1 (per SKILL.md) first. Then append the JSON at the end.""".strip()
+
+
+_INTERVIEW_JSON_SCHEMA = """{
+  "schema_version": "interview_evaluation.v1",
+  "candidate_summary": "2-4 sentence summary of interview performance and overall assessment",
+  "recommendation": "pass | next_round | pending | not_recommend",
+  "total_score": 0-100,
+  "scores": [
+    { "name": "dimension name", "score": 0-100, "max_score": 100, "comment": "comment" }
+  ],
+  "highlights": ["strength 1", "strength 2"],
+  "risk_points": ["concern 1", "concern 2"],
+  "interview_focus": ["follow-up area for next round"],
+  "evidence": [
+    { "type": "interview", "quote": "candidate statement", "reason": "why this supports" }
+  ]
+}"""
+
+
+def _interview_report_prompt(
+    position_type: str,
+    round_type: str,
+    candidate: dict,
+    resume_report: str,
+    transcript_text: str,
+) -> str:
+    return f"""You are a professional interview evaluator for the {position_type} position.
+
+You have TWO tasks to complete in this single response:
+
+Task 1 — Follow your normal evaluation process (your SKILL.md) to thoroughly evaluate this {round_type} round interview. Complete ALL steps your SKILL.md requires, including any report output and archiving.
+
+Previous resume assessment:
+{resume_report[:2000]}
+
+Interview transcript:
+{transcript_text[:10000]}
+
+Task 2 — After EVERYTHING in Task 1 is complete, at the VERY END of your response, output a JSON object with the structured results. Do this as the final step, after all other output.
+
+JSON schema for Task 2:
+{_INTERVIEW_JSON_SCHEMA}
+
+Supported enums:
+- recommendation: "pass" | "next_round" | "pending" | "not_recommend"
+- evidence.type: "interview"
+
+IMPORTANT: Complete ALL of Task 1 (per SKILL.md) first. Then append the JSON at the end.""".strip()
+
+
+# ──────────────────────────────────────────────
+#  Quality checks
+# ──────────────────────────────────────────────
+
+
+def _usable_report(text: str) -> bool:
+    clean = (text or "").strip()
+    if not clean or clean in {"{}", "[]", "null"}:
+        return False
+    return len(clean) >= 30
+
+
+# ──────────────────────────────────────────────
+#  Evaluation versioning
+# ──────────────────────────────────────────────
+
 
 def _create_evaluation_version(
     db: Session,
@@ -105,10 +359,8 @@ def _create_evaluation_version(
     created_by: int | None = None,
     input_snapshot_json: str = "",
 ) -> EvaluationVersion:
-    """Sync version of evaluation_service.create_version for Celery worker."""
     result = db.execute(
-        select(func.coalesce(func.max(EvaluationVersion.version_no), 0))
-        .where(
+        select(func.coalesce(func.max(EvaluationVersion.version_no), 0)).where(
             EvaluationVersion.candidate_id == candidate_id,
             EvaluationVersion.target_type == target_type,
             EvaluationVersion.target_id == target_id,
@@ -134,25 +386,38 @@ def _create_evaluation_version(
     return version
 
 
+# ──────────────────────────────────────────────
+#  Main task processor
+# ──────────────────────────────────────────────
+
+
 @celery_app.task(bind=True, max_retries=3, default_retry_delay=30)
 def process_ai_task(self, task_id: int):
-    """Execute an AI task by calling DeepSeek API directly."""
+    """Execute an AI task: two-stage QwenPaw → JSON validation → Markdown rendering.
+
+    Stage 1: QwenPaw generates free-text analysis (follows its SKILL.md).
+    Stage 2: QwenPaw extracts structured JSON from the analysis.
+    Backend: Validates JSON with Pydantic, renders deterministic Markdown.
+    Fallback: If validation fails, uses cleaned QwenPaw markdown.
+    """
     engine = create_engine(settings.database_url.replace("+psycopg", "+psycopg2").replace("+asyncpg", "+psycopg2"))
 
     with Session(engine) as db:
+        from app.integrations.qwenpaw.result_parser import (
+            _clean_report_markdown,
+            parse_interview_evaluation_result,
+            parse_resume_screening_result,
+        )
         from app.models.ai_task import AiTask
         from app.models.candidate import Candidate
-        from app.models.resume import Resume
+        from app.models.file_asset import FileAsset
         from app.models.interview import Interview
-        from app.integrations.qwenpaw.result_parser import (
-            parse_resume_screening_result,
-            parse_interview_evaluation_result,
-        )
+        from app.models.resume import Resume
 
         result = db.execute(select(AiTask).where(AiTask.id == task_id))
         task = result.scalar_one_or_none()
         if not task:
-            logger.error(f"Task {task_id} not found")
+            logger.error("Task %s not found", task_id)
             return
 
         try:
@@ -161,169 +426,265 @@ def process_ai_task(self, task_id: int):
 
             candidate_result = db.execute(select(Candidate).where(Candidate.id == task.candidate_id))
             candidate = candidate_result.scalar_one()
-            candidate_dict = {"name": candidate.name, "phone": candidate.phone, "email": candidate.email}
+            candidate_dict = {
+                "name": candidate.name,
+                "phone": candidate.phone,
+                "email": candidate.email,
+            }
 
+            # ── Resume Screening ──────────────────────────────────
             if task.task_type == "resume_screening":
                 resume_result = db.execute(select(Resume).where(Resume.id == task.target_id))
                 resume = resume_result.scalar_one()
 
-                position_type = task.position_type or resume.position_type or "development"
-                agent_id = QWENPAW_AGENTS.get(position_type, "ZUSAez")
+                position_type = normalize_position_type(
+                    task.position_type or resume.position_type or candidate.position_type
+                )
+                agent_id = resolve_qwenpaw_agent_id(position_type)
+                display_agent_id = resolve_display_agent_id(position_type)
+                if not resume.file_asset_id:
+                    raise ValueError("Resume has no original file attachment; cannot send file to QwenPaw")
 
-                # Fetch agent's SOUL.md as system prompt
-                soul_prompt = _fetch_agent_soul(agent_id)
+                asset_result = db.execute(select(FileAsset).where(FileAsset.id == resume.file_asset_id))
+                asset = asset_result.scalar_one_or_none()
+                if not asset:
+                    raise ValueError("Resume original file asset not found; cannot send file to QwenPaw")
 
-                position_cn = {"sales": "销售", "delivery": "交付", "development": "研发"}.get(position_type, position_type)
+                uploaded_file = _upload_qwenpaw_file(agent_id, asset.storage_path, asset.original_name)
+                file_url = uploaded_file.get("url", "")
+                if not file_url:
+                    raise ValueError("QwenPaw file upload did not return a file url")
 
-                system_prompt = (soul_prompt + f"""
+                file_part = {
+                    "type": "file",
+                    "file_url": file_url,
+                    "filename": uploaded_file.get("file_name") or asset.original_name,
+                }
 
-【强制输出格式】你必须严格按照以下JSON格式返回最终结果，不要包含任何其他文字：
-{{
-    "classification": "白名单 | 灰名单 | 黑名单",
-    "recommendation": "强烈推荐 | 推荐 | 待定 | 不推荐",
-    "total_score": 0-100的整数分数,
-    "report_markdown": "完整的AI分析报告（Markdown格式）",
-    "scores": [
-        {{"name": "评估维度名称", "score": 分数, "max_score": 满分, "comment": "评语"}}
-    ]
-}}""") if soul_prompt else f"""你是一位专业的AI招聘审美官，专注于{position_cn}岗位的简历筛选和评估。
-
-请严格按照以下JSON格式返回分析结果，不要包含任何其他文字：
-{{
-    "classification": "白名单 | 灰名单 | 黑名单",
-    "recommendation": "强烈推荐 | 推荐 | 待定 | 不推荐",
-    "total_score": 0-100的整数分数,
-    "report_markdown": "完整的AI分析报告（Markdown格式）",
-    "scores": [
-        {{"name": "评估维度名称", "score": 分数, "max_score": 满分, "comment": "评语"}}
-    ]
-}}"""
-
-                user_prompt = f"""请分析以下{position_cn}岗位候选人的简历：
-
-候选人信息：
-- 姓名：{candidate_dict['name']}
-- 电话：{candidate_dict['phone']}
-- 邮箱：{candidate_dict['email']}
-
-简历内容：
-{resume.raw_text[:10000]}
-
-请给出详细的筛选评估报告。"""
-
-                task.request_payload_json = json.dumps({
-                    "model": DEEPSEEK_MODEL,
-                    "system": system_prompt,
-                    "user": user_prompt,
-                }, ensure_ascii=False)
-                db.commit()
-
-                response = _call_deepseek(system_prompt, user_prompt)
-                task.response_payload_json = json.dumps(response, ensure_ascii=False)
-
-                parsed = parse_resume_screening_result(response)
-                task.normalized_result_json = json.dumps(parsed, ensure_ascii=False)
-
-                resume.classification = parsed.get("classification", resume.classification)
-                resume.recommendation = parsed.get("recommendation", resume.recommendation)
-                resume.total_score = parsed.get("total_score", resume.total_score) or resume.total_score
-                resume.ai_result_json = task.normalized_result_json
-                resume.ai_report_markdown = parsed.get("report_markdown", "")
-                candidate.status = "resume_screened"
-
-                _create_evaluation_version(
-                    db=db, candidate_id=candidate.id, target_type="resume", target_id=resume.id,
-                    source="ai", result_json=task.normalized_result_json,
-                    report_markdown=parsed.get("report_markdown", ""),
-                    input_snapshot_json=json.dumps({"payload": {"system": system_prompt, "user": user_prompt}}, ensure_ascii=False),
+                # ── Single stage: analyze per SKILL.md then output JSON ──
+                report_prompt = _resume_report_prompt(position_type, candidate_dict)
+                report_payload = _build_console_payload(
+                    user_id=f"candidate-{candidate.id}",
+                    session_prefix=f"resume-{resume.id}",
+                    prompt=report_prompt,
+                    extra_content=[file_part],
                 )
 
+                task.position_type = position_type
+                task.request_payload_json = json.dumps(
+                    {
+                        "agent_id": display_agent_id,
+                        "qwenpaw_agent_id": agent_id,
+                        "uploaded_file": uploaded_file,
+                        "report_payload": report_payload,
+                    },
+                    ensure_ascii=False,
+                )
+                db.commit()
+
+                report_response = _call_qwenpaw_agent(agent_id, report_payload)
+                response_text = report_response.get("text", "")
+
+                task.response_payload_json = json.dumps(
+                    {"report_response": report_response},
+                    ensure_ascii=False,
+                )
+                db.commit()
+
+                # Try to extract & validate JSON from the response
+                raw_json = _extract_json(response_text)
+                validated_and_rendered = _validate_and_render_resume(raw_json) if raw_json else None
+
+                if validated_and_rendered:
+                    # PRIMARY: schema-validated JSON → template-rendered markdown
+                    validated_json, rendered_md = validated_and_rendered
+
+                    validated_json["report_markdown"] = rendered_md
+                    task.normalized_result_json = json.dumps(validated_json, ensure_ascii=False)
+
+                    db_values = _normalize_resume_business_values(dict(validated_json))
+
+                    resume.position_type = position_type
+                    resume.skill_name = display_agent_id
+                    resume.model_version = "qwenpaw-screening-v2"
+                    resume.classification = db_values.get("classification", resume.classification)
+                    resume.recommendation = db_values.get("recommendation", resume.recommendation)
+                    score_val = validated_json.get("total_score")
+                    resume.total_score = score_val if score_val is not None else resume.total_score
+                    resume.ai_result_json = task.normalized_result_json
+                    resume.ai_report_markdown = rendered_md
+                    candidate.status = "resume_screened"
+
+                    report_md = rendered_md
+                    logger.info("Task %s: template-rendered markdown (v2 schema)", task_id)
+
+                else:
+                    # FALLBACK: clean QwenPaw markdown + old parser
+                    logger.warning("Task %s: schema validation failed, using fallback parser", task_id)
+
+                    cleaned_report = _clean_report_markdown(response_text)
+                    if not _usable_report(cleaned_report):
+                        raise ValueError("QwenPaw returned an empty resume analysis report (fallback)")
+
+                    old_parsed = parse_resume_screening_result(response_text)
+                    old_parsed = _normalize_resume_business_values(old_parsed)
+                    old_parsed["report_markdown"] = cleaned_report
+                    task.normalized_result_json = json.dumps(old_parsed, ensure_ascii=False)
+
+                    resume.position_type = position_type
+                    resume.skill_name = display_agent_id
+                    resume.model_version = "qwenpaw-console-chat"
+                    resume.classification = old_parsed.get("classification", resume.classification)
+                    resume.recommendation = old_parsed.get("recommendation", resume.recommendation)
+                    score_val = old_parsed.get("total_score")
+                    resume.total_score = score_val if score_val is not None else resume.total_score
+                    resume.ai_result_json = task.normalized_result_json
+                    resume.ai_report_markdown = cleaned_report
+                    candidate.status = "resume_screened"
+
+                    report_md = cleaned_report
+                    logger.info("Task %s: using fallback cleaned markdown", task_id)
+
+                _create_evaluation_version(
+                    db=db,
+                    candidate_id=candidate.id,
+                    target_type="resume",
+                    target_id=resume.id,
+                    source="ai",
+                    result_json=task.normalized_result_json,
+                    report_markdown=report_md,
+                    input_snapshot_json=json.dumps(
+                        {
+                            "agent_id": display_agent_id,
+                            "qwenpaw_agent_id": agent_id,
+                            "uploaded_file": uploaded_file,
+                            "report_payload": report_payload,
+                        },
+                        ensure_ascii=False,
+                    ),
+                )
+
+            # ── Interview Evaluation ──────────────────────────────
             elif task.task_type == "interview_evaluation":
                 interview_result = db.execute(select(Interview).where(Interview.id == task.target_id))
                 interview = interview_result.scalar_one()
 
                 resume_result = db.execute(
-                    select(Resume).where(Resume.candidate_id == task.candidate_id).order_by(Resume.created_at.desc())
+                    select(Resume)
+                    .where(Resume.candidate_id == task.candidate_id)
+                    .order_by(Resume.created_at.desc())
                 )
                 latest_resume = resume_result.scalars().first()
                 resume_report = latest_resume.ai_report_markdown if latest_resume else ""
 
-                position_type = task.position_type or ""
-                agent_id = QWENPAW_AGENTS.get(position_type, "ZUSAez")
-                soul_prompt = _fetch_agent_soul(agent_id)
-
+                position_type = normalize_position_type(
+                    task.position_type
+                    or (latest_resume.position_type if latest_resume else "")
+                    or candidate.position_type
+                )
+                agent_id = resolve_qwenpaw_agent_id(position_type)
+                display_agent_id = resolve_display_agent_id(position_type)
                 round_type = task.round_type or interview.round_type or "first"
-                round_name = {"first": "初试", "second": "复试", "final": "终试"}.get(round_type, round_type)
 
-                system_prompt = (soul_prompt + f"""
+                # ── Single stage: evaluate per SKILL.md then output JSON ──
+                report_prompt = _interview_report_prompt(
+                    position_type=position_type,
+                    round_type=round_type,
+                    candidate=candidate_dict,
+                    resume_report=resume_report,
+                    transcript_text=interview.transcript_text,
+                )
+                report_payload = _build_console_payload(
+                    user_id=f"candidate-{candidate.id}",
+                    session_prefix=f"interview-{interview.id}",
+                    prompt=report_prompt,
+                )
 
-【强制输出格式】你必须严格按照以下JSON格式返回最终结果，不要包含任何其他文字：
-{{
-    "recommendation": "建议通过 | 建议进入复试 | 待定 | 不推荐",
-    "total_score": 0-100的整数分数,
-    "report_markdown": "完整的AI评价报告（Markdown格式）",
-    "scores": [
-        {{"name": "评估维度名称", "score": 分数, "max_score": 满分, "comment": "评语"}}
-    ]
-}}""") if soul_prompt else f"""你是一位专业的AI招聘审美官，负责对面试记录进行评价。
-
-请严格按照以下JSON格式返回评价结果，不要包含任何其他文字：
-{{
-    "recommendation": "建议通过 | 建议进入复试 | 待定 | 不推荐",
-    "total_score": 0-100的整数分数,
-    "report_markdown": "完整的AI评价报告（Markdown格式）",
-    "scores": [
-        {{"name": "评估维度名称", "score": 分数, "max_score": 满分, "comment": "评语"}}
-    ]
-}}"""
-
-                user_prompt = f"""请评价以下{round_name}面试记录：
-
-候选人信息：
-- 姓名：{candidate_dict['name']}
-- 电话：{candidate_dict['phone']}
-
-简历摘要：
-{resume_report[:2000]}
-
-面试记录：
-{interview.transcript_text[:10000]}
-
-请给出详细的面试评价报告。"""
-
-                task.request_payload_json = json.dumps({
-                    "model": DEEPSEEK_MODEL,
-                    "system": system_prompt,
-                    "user": user_prompt,
-                }, ensure_ascii=False)
+                task.position_type = position_type
+                task.request_payload_json = json.dumps(
+                    {"agent_id": display_agent_id, "qwenpaw_agent_id": agent_id, "report_payload": report_payload},
+                    ensure_ascii=False,
+                )
                 db.commit()
 
-                response = _call_deepseek(system_prompt, user_prompt)
-                task.response_payload_json = json.dumps(response, ensure_ascii=False)
+                report_response = _call_qwenpaw_agent(agent_id, report_payload)
+                response_text = report_response.get("text", "")
 
-                parsed = parse_interview_evaluation_result(response)
-                task.normalized_result_json = json.dumps(parsed, ensure_ascii=False)
+                task.response_payload_json = json.dumps(
+                    {"report_response": report_response},
+                    ensure_ascii=False,
+                )
+                db.commit()
 
-                interview.recommendation = parsed.get("recommendation", interview.recommendation)
-                interview.total_score = parsed.get("total_score", interview.total_score) or interview.total_score
-                interview.ai_result_json = task.normalized_result_json
-                interview.ai_report_markdown = parsed.get("report_markdown", "")
-                interview.status = "completed"
+                # Try to extract & validate JSON from the response
+                raw_json = _extract_json(response_text)
+                validated_and_rendered = _validate_and_render_interview(raw_json) if raw_json else None
+
+                if validated_and_rendered:
+                    validated_json, rendered_md = validated_and_rendered
+
+                    validated_json["report_markdown"] = rendered_md
+                    task.normalized_result_json = json.dumps(validated_json, ensure_ascii=False)
+
+                    db_values = _normalize_interview_business_values(dict(validated_json))
+
+                    interview.recommendation = db_values.get("recommendation", interview.recommendation)
+                    score_val = validated_json.get("total_score")
+                    interview.total_score = score_val if score_val is not None else interview.total_score
+                    interview.ai_result_json = task.normalized_result_json
+                    interview.ai_report_markdown = rendered_md
+                    interview.status = "completed"
+
+                    report_md = rendered_md
+                    logger.info("Task %s: template-rendered interview md (v2 schema)", task_id)
+
+                else:
+                    logger.warning("Task %s: interview schema validation failed, using fallback parser", task_id)
+
+                    cleaned_report = _clean_report_markdown(response_text)
+                    if not _usable_report(cleaned_report):
+                        raise ValueError("QwenPaw returned an empty interview evaluation report (fallback)")
+
+                    old_parsed = parse_interview_evaluation_result(response_text)
+                    old_parsed = _normalize_interview_business_values(old_parsed)
+                    old_parsed["report_markdown"] = cleaned_report
+                    task.normalized_result_json = json.dumps(old_parsed, ensure_ascii=False)
+
+                    interview.recommendation = old_parsed.get("recommendation", interview.recommendation)
+                    score_val = old_parsed.get("total_score")
+                    interview.total_score = score_val if score_val is not None else interview.total_score
+                    interview.ai_result_json = task.normalized_result_json
+                    interview.ai_report_markdown = cleaned_report
+                    interview.status = "completed"
+
+                    report_md = cleaned_report
+                    logger.info("Task %s: using fallback interview cleaned md", task_id)
 
                 _create_evaluation_version(
-                    db=db, candidate_id=candidate.id, target_type="interview", target_id=interview.id,
-                    source="ai", result_json=task.normalized_result_json,
-                    report_markdown=parsed.get("report_markdown", ""),
-                    input_snapshot_json=json.dumps({"payload": {"system": system_prompt, "user": user_prompt}}, ensure_ascii=False),
+                    db=db,
+                    candidate_id=candidate.id,
+                    target_type="interview",
+                    target_id=interview.id,
+                    source="ai",
+                    result_json=task.normalized_result_json,
+                    report_markdown=report_md,
+                    input_snapshot_json=json.dumps(
+                        {
+                            "agent_id": display_agent_id,
+                            "qwenpaw_agent_id": agent_id,
+                            "report_payload": report_payload,
+                        },
+                        ensure_ascii=False,
+                    ),
                 )
 
             task.status = "success"
             db.commit()
-            logger.info(f"Task {task_id} completed successfully")
+            logger.info("Task %s completed successfully", task_id)
 
         except Exception as e:
-            logger.error(f"Task {task_id} failed: {str(e)}")
+            logger.error("Task %s failed: %s", task_id, str(e))
             task.status = "failed"
             task.error_message = str(e)
             db.commit()
-            raise self.retry(exc=e)
+            return

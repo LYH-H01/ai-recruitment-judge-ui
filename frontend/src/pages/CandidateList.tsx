@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Table, Card, Button, Input, Select, Space, Tag, Typography, Row, Col, Modal, Form, message,
+  Table, Card, Button, Input, Select, Space, Tag, Typography, Row, Col, Modal, Form, message, Popconfirm,
 } from 'antd';
 import {
   SearchOutlined, ReloadOutlined,
@@ -149,7 +149,7 @@ export default function CandidateList() {
         return (
           <Text style={{
             fontWeight: 700,
-            color: record.total_score >= 80 ? '#52c41a'
+            color: record.total_score >= 80 ? 'var(--color-primary)'
               : record.total_score >= 60 ? '#faad14' : '#ff4d4f',
           }}>
             {record.total_score}
@@ -173,24 +173,21 @@ export default function CandidateList() {
           <a onClick={() => navigate(`/candidates/${record.id}`)}>
             <EyeOutlined /> 详情
           </a>
-          <a onClick={() => openEditModal(record)} style={{ color: 'var(--color-amber-dark)' }}>
+          <a onClick={() => openEditModal(record)} style={{ color: 'var(--color-primary)' }}>
             <EditOutlined /> 编辑
           </a>
-          <a
-            onClick={() => {
-              Modal.confirm({
-                title: '确认删除',
-                content: `确定要删除候选人"${record.name}"吗？相关简历和面试数据也将被删除。`,
-                okText: '删除',
-                okType: 'danger',
-                cancelText: '取消',
-                onOk: () => handleDelete(record.id),
-              });
-            }}
-            style={{ color: '#ff4d4f' }}
+          <Popconfirm
+            title="确认删除"
+            description={`确定要删除候选人"${record.name}"吗？相关简历和面试数据也将被删除。`}
+            okText="删除"
+            okButtonProps={{ danger: true, loading: deletingId === record.id }}
+            cancelText="取消"
+            onConfirm={() => handleDelete(record.id)}
           >
-            <DeleteOutlined /> 删除
-          </a>
+            <a style={{ color: '#ff4d4f' }}>
+              <DeleteOutlined /> 删除
+            </a>
+          </Popconfirm>
         </Space>
       ),
     },
@@ -203,7 +200,7 @@ export default function CandidateList() {
         <Text type="secondary">查看和管理所有候选人信息</Text>
       </div>
 
-      <Card style={{ marginBottom: 16 }}>
+      <Card className="filter-card" style={{ marginBottom: 16 }}>
         <Row gutter={[16, 16]} align="middle">
           <Col flex="auto">
             <Space wrap>

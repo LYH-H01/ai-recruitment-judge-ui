@@ -1,15 +1,19 @@
+import logging
+import threading
 from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from app.db.session import get_db
 from app.models.resume import Resume
+from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 from app.models.file_asset import FileAsset
 from app.models.candidate import Candidate
 from app.models.ai_task import AiTask
 from app.schemas.resume import ResumeResponse, ResumeUploadResponse, AnalyzeRequest, AnalyzeResponse
 from app.core.exceptions import NotFoundError
-from app.utils.text_extract import extract_text_from_file
-from app.workers.ai_tasks import process_ai_task
+from app.workers.ai_tasks import normalize_position_type, process_ai_task
 import aiofiles
 import os
 from app.core.config import settings
@@ -25,7 +29,8 @@ async def upload_resume(
 ):
     # Check candidate exists
     result = await db.execute(select(Candidate).where(Candidate.id == candidate_id))
-    if not result.scalar_one_or_none():
+    candidate = result.scalar_one_or_none()
+    if not candidate:
         raise NotFoundError("候选人未找到")
 
     # Save file
@@ -48,23 +53,16 @@ async def upload_resume(
     db.add(asset)
     await db.flush()
 
-    # Extract text
-    raw_text = await extract_text_from_file(file_path, file.content_type or "")
-
-    # PostgreSQL doesn't accept null bytes (0x00) in UTF8 text fields
-    raw_text = raw_text.replace("\x00", "")
-
     # Create resume record
     resume = Resume(
         candidate_id=candidate_id,
         file_asset_id=asset.id,
-        raw_text=raw_text,
+        raw_text="",
+        position_type=normalize_position_type(candidate.position_type),
     )
     db.add(resume)
 
     # Update candidate status
-    candidate_result = await db.execute(select(Candidate).where(Candidate.id == candidate_id))
-    candidate = candidate_result.scalar_one()
     if candidate.status == "new":
         candidate.status = "resume_uploaded"
 
@@ -99,7 +97,9 @@ async def analyze_resume(
     if not resume:
         raise NotFoundError("简历未找到")
 
-    position_type = req.position_type or resume.position_type or ""
+    candidate_result = await db.execute(select(Candidate).where(Candidate.id == candidate_id))
+    candidate = candidate_result.scalar_one()
+    position_type = normalize_position_type(resume.position_type or candidate.position_type)
 
     # Create AI task
     task = AiTask(
@@ -115,8 +115,9 @@ async def analyze_resume(
     await db.commit()
     await db.refresh(task)
 
-    # Dispatch to Celery worker
-    process_ai_task.delay(task.id)
+    # Always run task inline in a daemon thread (Celery/Redis not available in dev)
+    logger.info(f"Running task {task.id} in background thread")
+    threading.Thread(target=process_ai_task.run, args=(task.id,), daemon=True).start()
 
     return AnalyzeResponse(task_id=task.id, status="pending", message="AI简历分析任务已创建")
 

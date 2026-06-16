@@ -10,11 +10,24 @@ import {
   CheckCircleOutlined, StopOutlined,
 } from '@ant-design/icons';
 import type { DataNode } from 'antd/es/tree';
-import { getSkills, saveSkill, parseScriptsToTree, type Skill, type SkillFile } from '../api/skills';
+import {
+  getSkills,
+  saveSkill,
+  parseScriptsToTree,
+  type Skill,
+  type SkillFile,
+  type SkillPositionType,
+} from '../api/skills';
 import { MOCK_SKILLS } from '../api/skillTestData';
 
 const { Title, Text } = Typography;
 const { TextArea } = Input;
+
+const POSITION_OPTIONS: Array<{ label: string; value: SkillPositionType; agentId: string }> = [
+  { label: '销售', value: 'sales', agentId: 'AI-ZUSAez' },
+  { label: '交付', value: 'delivery', agentId: 'AI-FwsvT4' },
+  { label: '研发', value: 'development', agentId: 'AI-oq8ygz' },
+];
 
 /* ---------- helpers ---------- */
 
@@ -62,6 +75,8 @@ export default function SkillManagement() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
+  const [selectedPosition, setSelectedPosition] = useState<SkillPositionType>('sales');
+  const [activeAgentId, setActiveAgentId] = useState('AI-ZUSAez');
   const [selectedSkill, setSelectedSkill] = useState<Skill | null>(null);
   const [expandedSkills, setExpandedSkills] = useState<Set<string>>(new Set());
   const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
@@ -77,21 +92,25 @@ export default function SkillManagement() {
   const fetchSkills = async () => {
     setLoading(true);
     try {
-      const data = await getSkills();
-      // Merge mock/test skills into the list
-      setSkills([...data, ...MOCK_SKILLS]);
+      const data = await getSkills(selectedPosition);
+      setActiveAgentId(data.agent_id);
+      setSkills(data.skills);
     } catch (err: any) {
       message.error(err?.response?.data?.detail || '获取技能列表失败，展示测试技能');
       // Fallback: show only mock skills when API is unavailable
       setSkills(MOCK_SKILLS);
+      setActiveAgentId(POSITION_OPTIONS.find((p) => p.value === selectedPosition)?.agentId || '');
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
+    setSelectedSkill(null);
+    setSelectedFilePath(null);
+    setEditedFiles({});
     fetchSkills();
-  }, []);
+  }, [selectedPosition]);
 
   /* ---- filtered ---- */
   const filteredSkills = useMemo(() => {
@@ -130,8 +149,8 @@ export default function SkillManagement() {
     }
     setSaving(true);
     try {
-      const result = await saveSkill(selectedSkill.name, mainContent);
-      if (result.created) {
+      const result = await saveSkill(selectedPosition, selectedSkill.name, mainContent);
+      if (result.created || result.updated) {
         message.success(`技能「${selectedSkill.name}」已保存`);
         // Refresh skills list to get updated data
         await fetchSkills();
@@ -189,6 +208,19 @@ export default function SkillManagement() {
         <Flex align="center" gap={12}>
           <Title level={4} style={{ margin: 0 }}>Skill 管理</Title>
           <Tag color="geekblue" style={{ margin: 0 }}>技能编辑器</Tag>
+        </Flex>
+        <Flex gap={8} align="center" style={{ marginTop: 12 }}>
+          <Tag color="gold" style={{ margin: 0 }}>{activeAgentId}</Tag>
+          {POSITION_OPTIONS.map((item) => (
+            <Button
+              key={item.value}
+              size="small"
+              type={selectedPosition === item.value ? 'primary' : 'default'}
+              onClick={() => setSelectedPosition(item.value)}
+            >
+              {item.label}
+            </Button>
+          ))}
         </Flex>
         <Text type="secondary" style={{ fontSize: 13 }}>
           从 AI 服务加载自定义技能，支持查看技能文件结构和编辑技能内容

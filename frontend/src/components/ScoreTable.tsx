@@ -1,4 +1,4 @@
-import { Card, Typography, Empty } from 'antd';
+import { Typography } from 'antd';
 
 const { Text, Title } = Typography;
 
@@ -20,20 +20,15 @@ export default function ScoreTable({ scores, totalScore, title = '评分维度' 
   }
 
   return (
-    <Card size="small" style={{ marginBottom: 16 }}>
-      <Title level={5} style={{ marginBottom: 12, fontSize: 14 }}>{title}</Title>
+    <section className="score-panel">
+      <Title level={5} style={{ marginBottom: 14, fontSize: 14 }}>{title}</Title>
       {totalScore !== null && totalScore !== undefined && (
-        <div style={{
-          textAlign: 'center',
-          padding: '12px 0 16px',
-          marginBottom: 12,
-          borderBottom: '1px solid var(--color-border)',
-        }}>
+        <div className="score-panel__total">
           <Text type="secondary" style={{ fontSize: 12, display: 'block' }}>综合评分</Text>
           <Text style={{
-            fontSize: 36,
+            fontSize: 38,
             fontWeight: 700,
-            color: totalScore >= 80 ? '#52c41a' : totalScore >= 60 ? '#faad14' : '#ff4d4f',
+            color: totalScore >= 80 ? 'var(--color-primary)' : totalScore >= 60 ? '#faad14' : '#ff4d4f',
             lineHeight: 1.2,
           }}>
             {totalScore}
@@ -49,7 +44,7 @@ export default function ScoreTable({ scores, totalScore, title = '评分维度' 
               style={{
                 width: `${Math.min(100, (item.score / (item.max_score || 100)) * 100)}%`,
                 background: item.score >= 80
-                  ? 'linear-gradient(90deg, #52c41a, #73d13d)'
+                  ? 'linear-gradient(90deg, #2563eb, #60a5fa)'
                   : item.score >= 60
                     ? 'linear-gradient(90deg, #faad14, #f0b429)'
                     : 'linear-gradient(90deg, #ff4d4f, #ff7875)',
@@ -59,6 +54,6 @@ export default function ScoreTable({ scores, totalScore, title = '评分维度' 
           <span className="score-value">{item.score}</span>
         </div>
       ))}
-    </Card>
+    </section>
   );
 }

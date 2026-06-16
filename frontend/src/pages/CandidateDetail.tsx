@@ -20,6 +20,7 @@ import { POSITION_TYPES, CANDIDATE_STATUSES } from '../types/candidate';
 import { CLASSIFICATION_MAP } from '../types/resume';
 import MarkdownReport from '../components/MarkdownReport';
 import ScoreTable from '../components/ScoreTable';
+import ReadablePreview from '../components/ReadablePreview';
 
 const { Title, Text } = Typography;
 
@@ -130,20 +131,20 @@ export default function CandidateDetail() {
   const tabItems = [
     {
       key: 'basic',
-      label: <span><UserOutlined /> 基础信息</span>,
+      label: <span><UserOutlined /> 概览</span>,
       children: (
         <div>
           {/* 报告概览快捷卡片 */}
           <Row gutter={16} style={{ marginBottom: 16 }}>
             <Col span={12}>
-              <Card size="small" style={{ background: '#f8f9fc' }}>
+              <Card size="small" className="soft-summary-card">
                 <Space>
-                  <FileTextOutlined style={{ fontSize: 20, color: 'var(--color-amber-dark)' }} />
+                  <FileTextOutlined style={{ fontSize: 20, color: 'var(--color-primary)' }} />
                   <div>
                     <Text type="secondary" style={{ fontSize: 12 }}>简历报告</Text>
                     <br />
                     {resumes.some(r => r.ai_report_markdown) ? (
-                      <Text style={{ fontWeight: 600, color: '#52c41a' }}>✓ 已有 {resumes.filter(r => r.ai_report_markdown).length} 份报告</Text>
+                      <Text style={{ fontWeight: 600, color: 'var(--color-primary)' }}>已生成 {resumes.filter(r => r.ai_report_markdown).length} 份报告</Text>
                     ) : resumes.length > 0 ? (
                       <Text type="secondary">待 AI 分析</Text>
                     ) : (
@@ -154,14 +155,14 @@ export default function CandidateDetail() {
               </Card>
             </Col>
             <Col span={12}>
-              <Card size="small" style={{ background: '#f8f9fc' }}>
+              <Card size="small" className="soft-summary-card">
                 <Space>
-                  <ExperimentOutlined style={{ fontSize: 20, color: '#52c41a' }} />
+                  <ExperimentOutlined style={{ fontSize: 20, color: 'var(--color-primary)' }} />
                   <div>
                     <Text type="secondary" style={{ fontSize: 12 }}>面试报告</Text>
                     <br />
                     {interviews.some(iv => iv.ai_report_markdown) ? (
-                      <Text style={{ fontWeight: 600, color: '#52c41a' }}>✓ 已有 {interviews.filter(iv => iv.ai_report_markdown).length} 份报告</Text>
+                      <Text style={{ fontWeight: 600, color: 'var(--color-primary)' }}>已生成 {interviews.filter(iv => iv.ai_report_markdown).length} 份报告</Text>
                     ) : interviews.length > 0 ? (
                       <Text type="secondary">待 AI 评价</Text>
                     ) : (
@@ -176,7 +177,7 @@ export default function CandidateDetail() {
             <Col span={16}>
               <Card size="small" style={{ marginBottom: 16 }}>
                 <Descriptions column={2} size="small" bordered
-                  styles={{ label: { fontWeight: 500, color: 'var(--color-text-secondary)', fontSize: 13, background: '#f8f9fc', width: 100 }, content: { fontSize: 13 } }}
+                  styles={{ label: { fontWeight: 500, color: 'var(--color-text-secondary)', fontSize: 13, background: '#f4f8ff', width: 100 }, content: { fontSize: 13 } }}
                 >
                   <Descriptions.Item label="姓名">
                     <Text strong style={{ fontSize: 15 }}>{candidate.name}</Text>
@@ -200,7 +201,7 @@ export default function CandidateDetail() {
                       <Space>
                         <Tag color={CLASSIFICATION_MAP[candidate.classification]?.color}>{candidate.classification}</Tag>
                         {candidate.total_score != null && (
-                          <Text style={{ fontWeight: 600, color: candidate.total_score >= 80 ? '#52c41a' : candidate.total_score >= 60 ? '#faad14' : '#ff4d4f' }}>
+                          <Text style={{ fontWeight: 600, color: candidate.total_score >= 80 ? 'var(--color-primary)' : candidate.total_score >= 60 ? '#faad14' : '#ff4d4f' }}>
                             {candidate.total_score} 分
                           </Text>
                         )}
@@ -265,7 +266,7 @@ export default function CandidateDetail() {
                         </Tag>
                       )}
                       {resume.total_score != null && (
-                        <Text style={{ fontWeight: 700, color: resume.total_score >= 80 ? '#52c41a' : resume.total_score >= 60 ? '#faad14' : '#ff4d4f' }}>
+                        <Text style={{ fontWeight: 700, color: resume.total_score >= 80 ? 'var(--color-primary)' : resume.total_score >= 60 ? '#faad14' : '#ff4d4f' }}>
                           {resume.total_score}分
                         </Text>
                       )}
@@ -273,33 +274,22 @@ export default function CandidateDetail() {
                   }
                 >
                   {resume.ai_report_markdown ? (
-                    <Row gutter={16}>
-                      <Col span={scores.length > 0 ? 16 : 24}>
+                    <Row gutter={[16, 16]} className="report-split-row">
+                      <Col xs={24} xl={scores.length > 0 ? 16 : 24}>
                         <MarkdownReport content={resume.ai_report_markdown} title="AI分析报告" />
                       </Col>
                       {scores.length > 0 && (
-                        <Col span={8}>
+                        <Col xs={24} xl={8} className="insight-rail">
                           <ScoreTable scores={scores} totalScore={resume.total_score} />
                         </Col>
                       )}
                     </Row>
                   ) : (
-                    <div>
-                      <Text type="secondary">简历文本预览（尚未进行 AI 分析）</Text>
-                      <div style={{
-                        maxHeight: 200,
-                        overflow: 'auto',
-                        padding: 12,
-                        background: '#f8f9fc',
-                        borderRadius: 8,
-                        marginTop: 8,
-                        fontSize: 13,
-                        lineHeight: 1.7,
-                        whiteSpace: 'pre-wrap',
-                      }}>
-                        {resume.raw_text || '暂无文本内容'}
-                      </div>
-                    </div>
+                    <ReadablePreview
+                      title="简历文本预览（尚未进行 AI 分析）"
+                      content={resume.raw_text}
+                      emptyText="暂无文本内容"
+                    />
                   )}
                 </Card>
               );
@@ -329,7 +319,7 @@ export default function CandidateDetail() {
                       <Tag>{iv.round_type}</Tag>
                       {iv.interviewer && <Text type="secondary">面试官: {iv.interviewer}</Text>}
                       {iv.total_score != null && (
-                        <Text style={{ fontWeight: 700, color: iv.total_score >= 80 ? '#52c41a' : '#faad14' }}>
+                        <Text style={{ fontWeight: 700, color: iv.total_score >= 80 ? 'var(--color-primary)' : '#faad14' }}>
                           {iv.total_score}分
                         </Text>
                       )}
@@ -337,33 +327,22 @@ export default function CandidateDetail() {
                   }
                 >
                   {iv.ai_report_markdown ? (
-                    <Row gutter={16}>
-                      <Col span={scores.length > 0 ? 16 : 24}>
+                    <Row gutter={[16, 16]} className="report-split-row">
+                      <Col xs={24} xl={scores.length > 0 ? 16 : 24}>
                         <MarkdownReport content={iv.ai_report_markdown} title={`${iv.round_name}AI评价报告`} />
                       </Col>
                       {scores.length > 0 && (
-                        <Col span={8}>
+                        <Col xs={24} xl={8} className="insight-rail">
                           <ScoreTable scores={scores} totalScore={iv.total_score} title="面试评分" />
                         </Col>
                       )}
                     </Row>
                   ) : (
-                    <div>
-                      <Text type="secondary">面试文本（尚未进行 AI 评价）</Text>
-                      <div style={{
-                        maxHeight: 200,
-                        overflow: 'auto',
-                        padding: 12,
-                        background: '#f8f9fc',
-                        borderRadius: 8,
-                        marginTop: 8,
-                        fontSize: 13,
-                        lineHeight: 1.7,
-                        whiteSpace: 'pre-wrap',
-                      }}>
-                        {iv.transcript_text || '暂无面试文本'}
-                      </div>
-                    </div>
+                    <ReadablePreview
+                      title="面试文本（尚未进行 AI 评价）"
+                      content={iv.transcript_text}
+                      emptyText="暂无面试文本"
+                    />
                   )}
                 </Card>
               );
@@ -394,7 +373,7 @@ export default function CandidateDetail() {
 
   return (
     <div>
-      <div style={{ marginBottom: 16 }}>
+      <div className="candidate-hero">
         <Button
           icon={<ArrowLeftOutlined />}
           onClick={() => navigate('/candidates')}
@@ -403,7 +382,7 @@ export default function CandidateDetail() {
         >
           返回列表
         </Button>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <div className="candidate-hero__main">
           <Title level={4} style={{ margin: 0 }}>{candidate.name}</Title>
           <Tag color={statusConfig?.color}>{statusConfig?.label || candidate.status}</Tag>
           {candidate.current_company && (
@@ -418,7 +397,18 @@ export default function CandidateDetail() {
               {candidate.target_position}
             </Text>
           )}
-          <div style={{ marginLeft: 'auto' }}>
+          <div className="candidate-hero__score">
+            <Text type="secondary" style={{ fontSize: 12, display: 'block' }}>综合评分</Text>
+            <Text style={{
+              fontSize: 34,
+              lineHeight: 1.15,
+              fontWeight: 800,
+              color: 'var(--color-primary)',
+            }}>
+              {candidate.total_score ?? '-'}
+            </Text>
+          </div>
+          <div>
             <Space>
               <Button
                 icon={<EditOutlined />}
@@ -434,7 +424,7 @@ export default function CandidateDetail() {
         </div>
       </div>
 
-      <Card className="fade-in" styles={{ body: { padding: 0 } }}>
+      <Card className="fade-in candidate-shell" styles={{ body: { padding: 0 } }}>
         <Tabs
           activeKey={activeTab}
           onChange={setActiveTab}

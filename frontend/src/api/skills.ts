@@ -25,9 +25,20 @@ export interface Skill {
   fileContents?: Record<string, string>;
 }
 
+export type SkillPositionType = 'sales' | 'delivery' | 'development';
+
+export interface SkillListResponse {
+  position_type: SkillPositionType;
+  agent_id: string;
+  skills: Skill[];
+}
+
 export interface SkillSaveResponse {
-  created: boolean;
+  created?: boolean;
+  updated?: boolean;
   name: string;
+  position_type?: string;
+  agent_id?: string;
 }
 
 /**
@@ -64,12 +75,26 @@ export function parseScriptsToTree(
   return entries;
 }
 
-export async function getSkills(): Promise<Skill[]> {
-  const { data } = await apiClient.get('/skills');
+export async function getSkills(positionType: SkillPositionType): Promise<SkillListResponse> {
+  const { data } = await apiClient.get('/skills', {
+    params: { position_type: positionType },
+  });
+  if (Array.isArray(data)) {
+    return { position_type: positionType, agent_id: '', skills: data };
+  }
   return data;
 }
 
-export async function saveSkill(name: string, content: string): Promise<SkillSaveResponse> {
-  const { data } = await apiClient.post('/skills', { name, content });
+export async function saveSkill(
+  positionType: SkillPositionType,
+  name: string,
+  content: string,
+): Promise<SkillSaveResponse> {
+  const { data } = await apiClient.put('/skills/save', {
+    position_type: positionType,
+    name,
+    source_name: name,
+    content,
+  });
   return data;
 }
