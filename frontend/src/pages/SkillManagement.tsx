@@ -19,6 +19,7 @@ import {
   type SkillPositionType,
 } from '../api/skills';
 import { MOCK_SKILLS } from '../api/skillTestData';
+import { PageIntro } from '../components/ProductShell';
 
 const { Title, Text } = Typography;
 const { TextArea } = Input;
@@ -46,7 +47,7 @@ function filesToTreeNodes(files: SkillFile[]): DataNode[] {
     key: f.path,
     title: f.name,
     icon: f.type === 'folder'
-      ? <FolderOutlined style={{ color: '#f0b429' }} />
+      ? <FolderOutlined style={{ color: 'var(--color-primary)' }} />
       : <FileOutlined style={{ color: '#6b7280' }} />,
     isLeaf: f.type === 'file',
     selectable: f.type === 'file',
@@ -202,15 +203,15 @@ export default function SkillManagement() {
 
   /* ---- render ---- */
   return (
-    <div style={{ height: 'calc(100vh - 136px)', display: 'flex', flexDirection: 'column' }}>
+    <div className="skill-console">
       {/* page header */}
-      <div className="page-header" style={{ marginBottom: 16, flexShrink: 0 }}>
-        <Flex align="center" gap={12}>
-          <Title level={4} style={{ margin: 0 }}>Skill 管理</Title>
-          <Tag color="geekblue" style={{ margin: 0 }}>技能编辑器</Tag>
-        </Flex>
-        <Flex gap={8} align="center" style={{ marginTop: 12 }}>
-          <Tag color="gold" style={{ margin: 0 }}>{activeAgentId}</Tag>
+      <PageIntro
+        eyebrow="Skill Studio"
+        title="Skill 管理"
+        description="按岗位维护 AI 技能内容，查看文件结构并编辑主技能说明。"
+        meta={
+          <Flex gap={8} align="center" wrap>
+            <Tag color="blue" style={{ margin: 0 }}>{activeAgentId}</Tag>
           {POSITION_OPTIONS.map((item) => (
             <Button
               key={item.value}
@@ -221,18 +222,17 @@ export default function SkillManagement() {
               {item.label}
             </Button>
           ))}
-        </Flex>
-        <Text type="secondary" style={{ fontSize: 13 }}>
-          从 AI 服务加载自定义技能，支持查看技能文件结构和编辑技能内容
-        </Text>
-      </div>
+          </Flex>
+        }
+      />
 
       {/* main content */}
-      <Flex gap={16} style={{ flex: 1, minHeight: 0 }}>
+      <Flex gap={16} className="skill-console__body">
         {/* ===== LEFT: skill list + file tree ===== */}
         <Card
           size="small"
-          style={{ width: 340, minWidth: 340, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
+          className="skill-sidebar-card"
+          style={{ width: 360, minWidth: 360, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
           styles={{ body: { flex: 1, overflow: 'hidden', padding: 12, display: 'flex', flexDirection: 'column' } }}
         >
           <Flex vertical style={{ height: '100%' }}>
@@ -287,14 +287,14 @@ export default function SkillManagement() {
                           padding: '6px 8px',
                           borderRadius: 6,
                           cursor: 'pointer',
-                          background: isSelected ? 'var(--color-slate)' : 'transparent',
+                          background: isSelected ? 'var(--color-primary-faint)' : 'transparent',
                           transition: 'background 0.15s',
                         }}
-                        onMouseEnter={(e) => { if (!isSelected) (e.currentTarget as HTMLElement).style.background = '#f5f5f5'; }}
+                        onMouseEnter={(e) => { if (!isSelected) (e.currentTarget as HTMLElement).style.background = '#f8fbff'; }}
                         onMouseLeave={(e) => { if (!isSelected) (e.currentTarget as HTMLElement).style.background = 'transparent'; }}
                       >
                         <span style={{ fontSize: 16, flexShrink: 0 }}>
-                          <ToolOutlined style={{ color: isSelected ? 'var(--color-amber)' : '#9ca3af' }} />
+                          <ToolOutlined style={{ color: isSelected ? 'var(--color-primary)' : '#9ca3af' }} />
                         </span>
                         <Flex vertical style={{ flex: 1, minWidth: 0 }}>
                           <Flex align="center" gap={4}>
@@ -334,8 +334,8 @@ export default function SkillManagement() {
                             style={{ fontSize: 12, background: 'transparent' }}
                             switcherIcon={(props: any) =>
                               props.expanded
-                                ? <FolderOpenOutlined style={{ color: '#f0b429', fontSize: 12 }} />
-                                : <FolderOutlined style={{ color: '#f0b429', fontSize: 12 }} />
+                                ? <FolderOpenOutlined style={{ color: 'var(--color-primary)', fontSize: 12 }} />
+                                : <FolderOutlined style={{ color: 'var(--color-primary)', fontSize: 12 }} />
                             }
                           />
                         </div>
@@ -351,6 +351,7 @@ export default function SkillManagement() {
         {/* ===== RIGHT: editor ===== */}
         <Card
           size="small"
+          className="skill-editor-card"
           style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
           styles={{ body: { flex: 1, overflow: 'hidden', padding: 0, display: 'flex', flexDirection: 'column' } }}
         >
@@ -468,7 +469,7 @@ export default function SkillManagement() {
                       className="report-markdown"
                       style={{
                         padding: '16px 20px',
-                        background: '#fafafa',
+                        background: '#f8fbff',
                         borderRadius: 8,
                         border: '1px solid var(--color-border)',
                         minHeight: 300,
@@ -498,12 +499,12 @@ export default function SkillManagement() {
                 style={{
                   padding: '6px 16px',
                   borderTop: '1px solid var(--color-border)',
-                  background: '#fafafa',
+                  background: '#f8fbff',
                   flexShrink: 0,
                 }}
               >
                 <Text type="secondary" style={{ fontSize: 11 }}>
-                  {selectedSkill.source === 'builtin' ? '🛠️ 内置技能' : '📦 自定义技能'}
+                  {selectedSkill.source === 'builtin' ? '内置技能' : '自定义技能'}
                   {' · '}
                   最后更新: {new Date(selectedSkill.last_updated).toLocaleString('zh-CN')}
                 </Text>

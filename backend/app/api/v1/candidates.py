@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, Query, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, or_, desc, delete as sa_delete
+from sqlalchemy import select, func, or_, desc, delete as sa_delete, case, and_
 from app.db.session import get_db
 from app.models.candidate import Candidate
 from app.models.resume import Resume
@@ -16,9 +16,11 @@ from app.schemas.candidate import (
 )
 from app.core.exceptions import NotFoundError
 from app.core.security import (
-    get_current_user, DEPARTMENT_POSITION_MAP,
+    get_current_user, require_role, DEPARTMENT_POSITION_MAP,
 )
 from app.core.security import get_password_hash
+from app.core.permissions import check_candidate_permission
+from app.services.audit_service import AuditService
 
 router = APIRouter(prefix="/candidates", tags=["候选人"])
 
@@ -36,21 +38,6 @@ def _build_permission_filter(current_user: User):
         return Candidate.creator_id == current_user.id
 
 
-def _check_candidate_permission(user: User, candidate: Candidate):
-    """校验当前用户是否有权访问单个候选人。"""
-    if user.role == "superadmin":
-        return
-    if user.role == "team_leader":
-        expected_position = DEPARTMENT_POSITION_MAP.get(user.department)
-        if candidate.position_type == expected_position:
-            return
-    if user.role == "hr" and candidate.creator_id == user.id:
-        return
-    raise HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN,
-        detail="您没有权限访问该候选人信息",
-    )
-
 
 @router.post("", response_model=CandidateResponse, status_code=201)
 async def create_candidate(
@@ -67,6 +54,14 @@ async def create_candidate(
     db.add(candidate)
     await db.commit()
     await db.refresh(candidate)
+
+    # 审计日志
+    audit = AuditService(db)
+    await audit.candidate_create(
+        current_user.id, candidate.id,
+        {"name": candidate.name, "position_type": candidate.position_type},
+    )
+
     return candidate
 
 
@@ -97,13 +92,75 @@ async def list_candidates(
         .subquery()
     )
 
+    resume_stats_subq = (
+        select(
+            Resume.candidate_id,
+            func.count(Resume.id).label("resume_count"),
+            func.coalesce(
+                func.sum(
+                    case(
+                        (and_(Resume.ai_report_markdown.is_not(None), Resume.ai_report_markdown != ""), 1),
+                        else_=0,
+                    )
+                ),
+                0,
+            ).label("resume_report_count"),
+        )
+        .group_by(Resume.candidate_id)
+        .subquery()
+    )
+
+    interview_stats_subq = (
+        select(
+            Interview.candidate_id,
+            func.count(Interview.id).label("interview_count"),
+            func.coalesce(
+                func.sum(
+                    case(
+                        (and_(Interview.ai_report_markdown.is_not(None), Interview.ai_report_markdown != ""), 1),
+                        else_=0,
+                    )
+                ),
+                0,
+            ).label("interview_report_count"),
+        )
+        .group_by(Interview.candidate_id)
+        .subquery()
+    )
+
+    latest_interview_subq = (
+        select(
+            Interview.candidate_id,
+            Interview.round_name.label("latest_interview_round"),
+            func.row_number().over(
+                partition_by=Interview.candidate_id,
+                order_by=desc(Interview.created_at),
+            ).label("rn"),
+        )
+        .subquery()
+    )
+
     query = select(
         Candidate,
         latest_resume_subq.c.classification,
         latest_resume_subq.c.total_score,
+        func.coalesce(resume_stats_subq.c.resume_count, 0).label("resume_count"),
+        func.coalesce(resume_stats_subq.c.resume_report_count, 0).label("resume_report_count"),
+        func.coalesce(interview_stats_subq.c.interview_count, 0).label("interview_count"),
+        func.coalesce(interview_stats_subq.c.interview_report_count, 0).label("interview_report_count"),
+        func.coalesce(latest_interview_subq.c.latest_interview_round, "").label("latest_interview_round"),
     ).outerjoin(
         latest_resume_subq,
         (Candidate.id == latest_resume_subq.c.candidate_id) & (latest_resume_subq.c.rn == 1)
+    ).outerjoin(
+        resume_stats_subq,
+        Candidate.id == resume_stats_subq.c.candidate_id,
+    ).outerjoin(
+        interview_stats_subq,
+        Candidate.id == interview_stats_subq.c.candidate_id,
+    ).outerjoin(
+        latest_interview_subq,
+        (Candidate.id == latest_interview_subq.c.candidate_id) & (latest_interview_subq.c.rn == 1),
     )
     count_query = select(func.count(Candidate.id))
 
@@ -145,12 +202,23 @@ async def list_candidates(
 
     items = []
     for row in rows:
-        cand = row[0] if hasattr(row, '_mapping') else row[0]
-        classification_val = row.classification if hasattr(row, 'classification') else (row[1] if len(row) > 1 else "")
-        score_val = row.total_score if hasattr(row, 'total_score') else (row[2] if len(row) > 2 else None)
+        mapping = row._mapping if hasattr(row, "_mapping") else None
+        cand = mapping[Candidate] if mapping and Candidate in mapping else row[0]
+        classification_val = mapping["classification"] if mapping else (row[1] if len(row) > 1 else "")
+        score_val = mapping["total_score"] if mapping else (row[2] if len(row) > 2 else None)
+        resume_count_val = mapping["resume_count"] if mapping else 0
+        resume_report_count_val = mapping["resume_report_count"] if mapping else 0
+        interview_count_val = mapping["interview_count"] if mapping else 0
+        interview_report_count_val = mapping["interview_report_count"] if mapping else 0
+        latest_interview_round_val = mapping["latest_interview_round"] if mapping else ""
         resp = CandidateResponse.model_validate(cand)
         resp.classification = classification_val or ""
         resp.total_score = score_val
+        resp.resume_count = int(resume_count_val or 0)
+        resp.resume_report_count = int(resume_report_count_val or 0)
+        resp.interview_count = int(interview_count_val or 0)
+        resp.interview_report_count = int(interview_report_count_val or 0)
+        resp.latest_interview_round = latest_interview_round_val or ""
         items.append(resp)
 
     return CandidateListResponse(
@@ -198,7 +266,7 @@ async def get_candidate(
     cand = row[0] if hasattr(row, '_mapping') else row[0]
 
     # 权限校验
-    _check_candidate_permission(current_user, cand)
+    check_candidate_permission(current_user, cand)
 
     classification_val = row.classification if hasattr(row, 'classification') else (row[1] if len(row) > 1 else "")
     score_val = row.total_score if hasattr(row, 'total_score') else (row[2] if len(row) > 2 else None)
@@ -221,7 +289,14 @@ async def delete_candidate(
         raise NotFoundError("候选人未找到")
 
     # 权限校验
-    _check_candidate_permission(current_user, candidate)
+    check_candidate_permission(current_user, candidate)
+
+    # 审计日志：记录删除前的候选人信息
+    audit = AuditService(db)
+    await audit.candidate_delete(
+        current_user.id, candidate.id,
+        {"name": candidate.name, "position_type": candidate.position_type, "status": candidate.status},
+    )
 
     # Manually delete related records. The models do not define cascade
     # relationships, so clear all candidate-owned rows before deleting candidate.
@@ -257,13 +332,20 @@ async def update_candidate(
         raise NotFoundError("候选人未找到")
 
     # 权限校验
-    _check_candidate_permission(current_user, candidate)
+    check_candidate_permission(current_user, candidate)
 
     update_data = data.model_dump(exclude_unset=True)
+    before = {"name": candidate.name, "status": candidate.status, "position_type": candidate.position_type}
     for key, value in update_data.items():
         setattr(candidate, key, value)
     await db.commit()
     await db.refresh(candidate)
+
+    # 审计日志
+    audit = AuditService(db)
+    after = {"name": candidate.name, "status": candidate.status, "position_type": candidate.position_type}
+    await audit.candidate_update(current_user.id, candidate.id, before, after)
+
     return candidate
 
 
@@ -279,7 +361,7 @@ async def get_candidate_timeline(
         raise NotFoundError("候选人未找到")
 
     # 权限校验
-    _check_candidate_permission(current_user, candidate)
+    check_candidate_permission(current_user, candidate)
 
     events = []
     events.append(TimelineEvent(
@@ -323,7 +405,10 @@ async def get_candidate_timeline(
 
 
 @router.post("/init", status_code=201)
-async def init_seed_data(db: AsyncSession = Depends(get_db)):
+async def init_seed_data(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("superadmin")),
+):
     """初始化演示候选人数据。种子账号需先通过 setup_db.py 创建。"""
     # Check if candidates already exist
     existing_count = await db.execute(select(func.count(Candidate.id)))

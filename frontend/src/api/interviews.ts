@@ -22,3 +22,7 @@ export async function evaluateInterview(candidateId: number, interviewId: number
   });
   return data;
 }
+
+export async function deleteInterview(candidateId: number, interviewId: number): Promise<void> {
+  await apiClient.delete(`/candidates/${candidateId}/interviews/${interviewId}`);
+}

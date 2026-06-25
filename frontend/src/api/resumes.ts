@@ -26,3 +26,7 @@ export async function analyzeResume(candidateId: number, resumeId: number, posit
   });
   return data;
 }
+
+export async function deleteResume(candidateId: number, resumeId: number): Promise<void> {
+  await apiClient.delete(`/candidates/${candidateId}/resumes/${resumeId}`);
+}

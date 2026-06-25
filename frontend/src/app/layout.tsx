@@ -8,11 +8,12 @@ import {
   UserOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
-  SafetyCertificateOutlined,
   DashboardOutlined,
   ToolOutlined,
 } from '@ant-design/icons';
 import { useAuthStore } from '../stores/authStore';
+import { useRole } from '../hooks/usePermission';
+import BrandMark from '../components/BrandMark';
 
 const { Header, Sider, Content } = Layout;
 
@@ -29,6 +30,8 @@ export default function AppLayout() {
   const logout = useAuthStore((s) => s.logout);
   const user = useAuthStore((s) => s.user);
   const { token } = theme.useToken();
+
+  const canAccessSettings = useRole('superadmin', 'team_leader');
 
   const menuItems = useMemo(() => {
     const items = [
@@ -49,8 +52,7 @@ export default function AppLayout() {
       },
     ];
 
-    // 仅 superadmin / team_leader 显示系统设置
-    if (user?.role === 'superadmin' || user?.role === 'team_leader') {
+    if (canAccessSettings) {
       items.push({
         key: '/settings',
         icon: <SettingOutlined />,
@@ -59,7 +61,7 @@ export default function AppLayout() {
     }
 
     return items;
-  }, [user?.role]);
+  }, [canAccessSettings]);
 
   const selectedKey = '/' + location.pathname.split('/').filter(Boolean).slice(0, 1).join('/');
 
@@ -96,7 +98,7 @@ export default function AppLayout() {
           }}
           onClick={() => navigate('/')}
         >
-          <SafetyCertificateOutlined style={{ fontSize: 26, color: 'var(--color-primary)' }} />
+          <BrandMark size="sm" />
           {!collapsed && (
             <Typography.Text style={{ color: 'var(--color-text)', fontSize: 16, fontWeight: 700, whiteSpace: 'nowrap' }}>
               AI审美官

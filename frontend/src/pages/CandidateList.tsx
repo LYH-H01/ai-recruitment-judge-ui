@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Table, Card, Button, Input, Select, Space, Tag, Typography, Row, Col, Modal, Form, message, Popconfirm,
+  Table, Alert, Button, Input, Select, Space, Tag, Typography, Row, Col, Modal, Form, message, Popconfirm, Tooltip,
 } from 'antd';
 import {
   SearchOutlined, ReloadOutlined,
@@ -12,6 +12,9 @@ import { getCandidates, updateCandidate, deleteCandidate } from '../api/candidat
 import type { Candidate, CandidateListResponse, CandidateUpdate } from '../types/candidate';
 import { POSITION_TYPES, CANDIDATE_STATUSES } from '../types/candidate';
 import { CLASSIFICATION_MAP } from '../types/resume';
+import { useRole } from '../hooks/usePermission';
+import CandidatePreviewDrawer from '../components/CandidatePreviewDrawer';
+import { MetricCard, PageIntro, SectionHeader, Surface } from '../components/ProductShell';
 
 const { Text, Title } = Typography;
 
@@ -35,6 +38,7 @@ export default function CandidateList() {
 
   // Delete confirm
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [previewCandidate, setPreviewCandidate] = useState<Candidate | null>(null);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -98,9 +102,16 @@ export default function CandidateList() {
       key: 'name',
       width: 100,
       render: (name: string, record) => (
-        <a onClick={() => navigate(`/candidates/${record.id}`)} style={{ fontWeight: 600 }}>
-          {name}
-        </a>
+        <div>
+          <a onClick={() => setPreviewCandidate(record)} style={{ fontWeight: 700 }}>
+            {name}
+          </a>
+          <div>
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              {record.email || record.current_company || '候选人档案'}
+            </Text>
+          </div>
+        </div>
       ),
     },
     {
@@ -167,15 +178,34 @@ export default function CandidateList() {
     {
       title: '操作',
       key: 'action',
-      width: 180,
+      width: 150,
+      fixed: 'right',
       render: (_, record) => (
-        <Space size="small">
-          <a onClick={() => navigate(`/candidates/${record.id}`)}>
-            <EyeOutlined /> 详情
-          </a>
-          <a onClick={() => openEditModal(record)} style={{ color: 'var(--color-primary)' }}>
-            <EditOutlined /> 编辑
-          </a>
+        <Space size={4} className="table-action-buttons">
+          <Tooltip title="进入详情">
+            <Button
+              type="text"
+              size="small"
+              icon={<EyeOutlined />}
+              onClick={() => navigate(`/candidates/${record.id}`)}
+            />
+          </Tooltip>
+          <Tooltip title="预览材料">
+            <Button
+              type="text"
+              size="small"
+              icon={<SearchOutlined />}
+              onClick={() => setPreviewCandidate(record)}
+            />
+          </Tooltip>
+          <Tooltip title="编辑候选人">
+            <Button
+              type="text"
+              size="small"
+              icon={<EditOutlined />}
+              onClick={() => openEditModal(record)}
+            />
+          </Tooltip>
           <Popconfirm
             title="确认删除"
             description={`确定要删除候选人"${record.name}"吗？相关简历和面试数据也将被删除。`}
@@ -184,61 +214,106 @@ export default function CandidateList() {
             cancelText="取消"
             onConfirm={() => handleDelete(record.id)}
           >
-            <a style={{ color: '#ff4d4f' }}>
-              <DeleteOutlined /> 删除
-            </a>
+            <Tooltip title="删除">
+              <Button
+                danger
+                type="text"
+                size="small"
+                icon={<DeleteOutlined />}
+              />
+            </Tooltip>
           </Popconfirm>
         </Space>
       ),
     },
   ];
 
+  const items = data?.items || [];
+  const totalCandidates = data?.total || 0;
+  const scoredCount = items.filter((item) => item.total_score != null).length;
+  const recommendedCount = items.filter((item) => item.classification === '白名单' || (item.total_score ?? 0) >= 80).length;
+  const activeCount = items.filter((item) => !['rejected', 'archived'].includes(item.status)).length;
+
+  const isHr = useRole('hr');
+  const isTeamLeader = useRole('team_leader');
+  const scopeHint = isHr
+    ? '当前仅显示您创建的候选人'
+    : isTeamLeader
+      ? '当前显示本部门全部候选人'
+      : null;
+
   return (
     <div>
-      <div className="page-header">
-        <Title level={4} style={{ margin: 0 }}>候选人管理</Title>
-        <Text type="secondary">查看和管理所有候选人信息</Text>
+      <PageIntro
+        eyebrow="Assessment Console"
+        title="候选人管理"
+        description="集中筛选、预览和进入候选人评估档案，减少在列表与详情之间来回跳转。"
+        actions={<Button icon={<ReloadOutlined />} onClick={fetchData}>刷新数据</Button>}
+      />
+
+      {scopeHint && (
+        <Alert
+          message={scopeHint}
+          type="info"
+          showIcon
+          closable
+          style={{ marginBottom: 16 }}
+        />
+      )}
+
+      <div className="metric-grid">
+        <MetricCard label="候选人总数" value={totalCandidates} hint="当前筛选结果" />
+        <MetricCard label="已评分" value={scoredCount} hint="本页可见记录" />
+        <MetricCard label="推荐倾向" value={recommendedCount} hint="白名单或高分候选人" />
+        <MetricCard label="活跃流程" value={activeCount} hint="未归档候选人" />
       </div>
 
-      <Card className="filter-card" style={{ marginBottom: 16 }}>
-        <Row gutter={[16, 16]} align="middle">
-          <Col flex="auto">
-            <Space wrap>
-              <Select
-                allowClear
-                placeholder="岗位类型"
-                style={{ width: 120 }}
-                value={filters.position_type || undefined}
-                onChange={(v) => { setFilters(f => ({ ...f, position_type: v || '' })); setPage(1); }}
-                options={POSITION_TYPES.map(p => ({ label: p.label, value: p.value }))}
-              />
-              <Select
-                allowClear
-                placeholder="候选人状态"
-                style={{ width: 140 }}
-                value={filters.status || undefined}
-                onChange={(v) => { setFilters(f => ({ ...f, status: v || '' })); setPage(1); }}
-                options={Object.entries(CANDIDATE_STATUSES).map(([k, v]) => ({
-                  label: v.label, value: k,
-                }))}
-              />
-              <Input
-                placeholder="搜索姓名/手机号/公司"
-                prefix={<SearchOutlined />}
-                style={{ width: 220 }}
-                value={filters.keyword}
-                onChange={(e) => { setFilters(f => ({ ...f, keyword: e.target.value })); setPage(1); }}
-                allowClear
-              />
-            </Space>
+      <Surface className="filter-console">
+        <SectionHeader
+          title="筛选"
+          description="按岗位、状态和关键词快速缩小评估范围。"
+          actions={<Button icon={<ReloadOutlined />} onClick={fetchData}>刷新</Button>}
+        />
+        <Row gutter={[12, 12]} align="middle">
+          <Col xs={24} sm={8} md={6}>
+            <Select
+              allowClear
+              placeholder="岗位类型"
+              style={{ width: '100%' }}
+              value={filters.position_type || undefined}
+              onChange={(v) => { setFilters(f => ({ ...f, position_type: v || '' })); setPage(1); }}
+              options={POSITION_TYPES.map(p => ({ label: p.label, value: p.value }))}
+            />
           </Col>
-          <Col>
-            <Button icon={<ReloadOutlined />} onClick={fetchData}>刷新</Button>
+          <Col xs={24} sm={8} md={6}>
+            <Select
+              allowClear
+              placeholder="候选人状态"
+              style={{ width: '100%' }}
+              value={filters.status || undefined}
+              onChange={(v) => { setFilters(f => ({ ...f, status: v || '' })); setPage(1); }}
+              options={Object.entries(CANDIDATE_STATUSES).map(([k, v]) => ({
+                label: v.label, value: k,
+              }))}
+            />
+          </Col>
+          <Col xs={24} md={10}>
+            <Input
+              placeholder="搜索姓名 / 手机号 / 公司"
+              prefix={<SearchOutlined />}
+              value={filters.keyword}
+              onChange={(e) => { setFilters(f => ({ ...f, keyword: e.target.value })); setPage(1); }}
+              allowClear
+            />
           </Col>
         </Row>
-      </Card>
+      </Surface>
 
-      <Card styles={{ body: { padding: 0 } }}>
+      <Surface className="table-console">
+        <SectionHeader
+          title="评估队列"
+          description="点击姓名或预览可在右侧快速查看候选人材料。"
+        />
         <Table
           columns={columns}
           dataSource={data?.items || []}
@@ -252,9 +327,15 @@ export default function CandidateList() {
             showTotal: (total) => `共 ${total} 位候选人`,
             onChange: (p, ps) => { setPage(p); setPageSize(ps); },
           }}
-          scroll={{ x: 880 }}
+          scroll={{ x: 980 }}
         />
-      </Card>
+      </Surface>
+
+      <CandidatePreviewDrawer
+        candidate={previewCandidate}
+        open={!!previewCandidate}
+        onClose={() => setPreviewCandidate(null)}
+      />
 
       {/* Edit Modal */}
       <Modal

@@ -33,7 +33,9 @@
       "Bash(curl -s http://172.16.105.103:8088/api)",
       "Bash(curl -s -X POST http://172.16.105.103:8088/api/skills -H \"Content-Type: application/json\" -d '{}')",
       "Bash(curl -s -X POST http://172.16.105.103:8088/api/skills -H \"Content-Type: application/json\" -d '{\"name\":\"_test_skill\",\"content\":\"---\\\\nname: _test_skill\\\\ndescription: test\\\\n---\\\\n\\\\n# Test Skill\\\\n\\\\nTesting\"}')",
-      "Bash(curl -s -X POST http://172.16.105.103:8088/api/skills -H \"Content-Type: application/json\" -d '{\"name\":\"_test_skill\",\"content\":\"\"}')"
+      "Bash(curl -s -X POST http://172.16.105.103:8088/api/skills -H \"Content-Type: application/json\" -d '{\"name\":\"_test_skill\",\"content\":\"\"}')",
+      "Skill(run)",
+      "Skill(run:*)"
     ],
     "additionalDirectories": [
       "d:\\develop\\ai-recruitment-judge\\frontend\\src\\pages"

@@ -9,6 +9,7 @@ import {
 } from '@ant-design/icons';
 import { useAuthStore } from '../stores/authStore';
 import apiClient from '../api/client';
+import { MetricCard, PageIntro, SectionHeader, Surface } from '../components/ProductShell';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -140,37 +141,35 @@ export default function Settings() {
 
   return (
     <div>
-      <div className="page-header">
-        <Title level={4} style={{ margin: 0 }}>系统设置</Title>
-        <Text type="secondary">管理系统配置和用户账号</Text>
+      <PageIntro
+        eyebrow="System Console"
+        title="系统设置"
+        description="管理团队账号、AI 服务连接和系统运行信息。"
+        actions={
+          (user?.role === 'superadmin' || user?.role === 'team_leader') ? (
+            <Button type="primary" icon={<UserAddOutlined />} onClick={() => setShowUserModal(true)}>
+              创建用户
+            </Button>
+          ) : null
+        }
+      />
+
+      <div className="metric-grid">
+        <MetricCard label="账号数量" value={users.length} hint="当前可见用户" />
+        <MetricCard label="启用账号" value={users.filter((item) => item.is_active).length} hint="可登录系统" />
+        <MetricCard label="当前角色" value={<span style={{ fontSize: 22 }}>{user?.role || '-'}</span>} hint={user?.department || '未设置部门'} />
+        <MetricCard label="AI 服务" value={<span style={{ fontSize: 22 }}>qwenpaw</span>} hint="评估引擎" />
       </div>
 
-      <div style={{ maxWidth: 960 }}>
+      <div className="settings-grid">
         {/* 用户管理 */}
         {user?.role === 'superadmin' && (
-          <Card
-            size="small"
-            style={{ marginBottom: 16 }}
-            title={
-              <Space>
-                <TeamOutlined />
-                <span>用户管理</span>
-              </Space>
-            }
-            extra={
-              <Space>
-                {/* superadmin 可以创建 HR 和组长 */}
-                <Button
-                  type="primary"
-                  size="small"
-                  icon={<UserAddOutlined />}
-                  onClick={() => setShowUserModal(true)}
-                >
-                  创建用户
-                </Button>
-              </Space>
-            }
-          >
+          <Surface className="settings-grid__wide">
+            <SectionHeader
+              title="用户管理"
+              description="创建 HR 和组长账号，控制账号启用状态。"
+              actions={<TeamOutlined style={{ color: 'var(--color-primary)', fontSize: 18 }} />}
+            />
             <Table
               dataSource={users}
               columns={userColumns}
@@ -179,31 +178,17 @@ export default function Settings() {
               size="small"
               pagination={false}
             />
-          </Card>
+          </Surface>
         )}
 
         {/* team_leader 也可以看到自己的HR */}
         {user?.role === 'team_leader' && (
-          <Card
-            size="small"
-            style={{ marginBottom: 16 }}
-            title={
-              <Space>
-                <TeamOutlined />
-                <span>本部门 HR 账号</span>
-              </Space>
-            }
-            extra={
-              <Button
-                type="primary"
-                size="small"
-                icon={<UserAddOutlined />}
-                onClick={() => setShowUserModal(true)}
-              >
-                创建HR账号
-              </Button>
-            }
-          >
+          <Surface className="settings-grid__wide">
+            <SectionHeader
+              title="本部门 HR 账号"
+              description="查看并创建当前部门的 HR 账号。"
+              actions={<TeamOutlined style={{ color: 'var(--color-primary)', fontSize: 18 }} />}
+            />
             <Table
               dataSource={users}
               columns={userColumns.filter(c => c.key !== 'action')}
@@ -212,20 +197,16 @@ export default function Settings() {
               size="small"
               pagination={false}
             />
-          </Card>
+          </Surface>
         )}
 
         {/* AI 服务配置 */}
-        <Card
-          size="small"
-          style={{ marginBottom: 16 }}
-          title={
-            <Space>
-              <ApiOutlined />
-              <span>AI 服务配置</span>
-            </Space>
-          }
-        >
+        <Surface>
+          <SectionHeader
+            title="AI 服务配置"
+            description="设置 qwenpaw 服务地址和可选鉴权。"
+            actions={<ApiOutlined style={{ color: 'var(--color-primary)', fontSize: 18 }} />}
+          />
           <Form
             form={form}
             layout="vertical"
@@ -250,39 +231,32 @@ export default function Settings() {
               </Button>
             </Form.Item>
           </Form>
-        </Card>
+        </Surface>
 
         {/* 系统信息 */}
-        <Card
-          size="small"
-          style={{ marginBottom: 16 }}
-          title={
-            <Space>
-              <SafetyCertificateOutlined />
-              <span>系统信息</span>
-            </Space>
-          }
-        >
+        <Surface>
+          <SectionHeader
+            title="系统信息"
+            description="当前系统版本、技术栈和 AI 引擎。"
+            actions={<SafetyCertificateOutlined style={{ color: 'var(--color-primary)', fontSize: 18 }} />}
+          />
           <Descriptions column={1} size="small" bordered
-            styles={{ label: { fontWeight: 500, color: 'var(--color-text-secondary)', fontSize: 13, background: '#f8f9fc', width: 140 }, content: { fontSize: 13 } }}
+            styles={{ label: { fontWeight: 500, color: 'var(--color-text-secondary)', fontSize: 13, background: '#f4f8ff', width: 140 }, content: { fontSize: 13 } }}
           >
             <Descriptions.Item label="系统名称">AI招聘审美官档案系统</Descriptions.Item>
             <Descriptions.Item label="版本号">v0.1.0 (MVP)</Descriptions.Item>
             <Descriptions.Item label="技术栈">FastAPI + PostgreSQL + React + Ant Design</Descriptions.Item>
             <Descriptions.Item label="AI 引擎">qwenpaw AI审美官</Descriptions.Item>
           </Descriptions>
-        </Card>
+        </Surface>
 
         {/* 关于 */}
-        <Card
-          size="small"
-          title={
-            <Space>
-              <InfoCircleOutlined />
-              <span>关于系统</span>
-            </Space>
-          }
-        >
+        <Surface className="settings-grid__wide">
+          <SectionHeader
+            title="关于系统"
+            description="产品定位与版权信息。"
+            actions={<InfoCircleOutlined style={{ color: 'var(--color-primary)', fontSize: 18 }} />}
+          />
           <Paragraph style={{ fontSize: 13, color: 'var(--color-text-secondary)', margin: 0 }}>
             AI招聘审美官档案系统是一个企业级候选人评价管理平台。系统通过接入 qwenpaw AI 审美官智能体，
             实现简历自动筛选、面试智能评价、对话式修正等功能，并提供完整的候选人档案管理和版本追溯能力。
@@ -291,7 +265,7 @@ export default function Settings() {
           <Text type="secondary" style={{ fontSize: 12 }}>
             &copy; {new Date().getFullYear()} AI审美官团队 · 保留所有权利
           </Text>
-        </Card>
+        </Surface>
       </div>
 
       {/* 创建用户弹窗 */}

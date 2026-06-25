@@ -1,4 +1,33 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="12" fill="#1a1a2e"/>
-  <text x="32" y="44" font-family="serif" font-size="36" font-weight="bold" text-anchor="middle" fill="#f0b429">审</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="brand-bg" x1="10" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7DD3FC"/>
+      <stop offset="0.45" stop-color="#3B82F6"/>
+      <stop offset="1" stop-color="#1D4ED8"/>
+    </linearGradient>
+    <linearGradient id="brand-core" x1="20" y1="18" x2="45" y2="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.96"/>
+      <stop offset="1" stop-color="#DBEAFE" stop-opacity="0.88"/>
+    </linearGradient>
+    <linearGradient id="brand-stroke" x1="19" y1="16" x2="45" y2="47" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#EFF6FF"/>
+      <stop offset="1" stop-color="#BFDBFE"/>
+    </linearGradient>
+    <filter id="soft-shadow" x="6" y="6" width="52" height="52" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#1D4ED8" flood-opacity="0.22"/>
+    </filter>
+  </defs>
+
+  <rect x="4" y="4" width="56" height="56" rx="18" fill="url(#brand-bg)"/>
+  <rect x="4.75" y="4.75" width="54.5" height="54.5" rx="17.25" stroke="white" stroke-opacity="0.28" stroke-width="1.5"/>
+  <path d="M16 12C25.5 10 36.5 11 47 18" stroke="white" stroke-opacity="0.18" stroke-width="5" stroke-linecap="round"/>
+  <path d="M15 49C25 54 38 53 49 44" stroke="#0F172A" stroke-opacity="0.08" stroke-width="4" stroke-linecap="round"/>
+
+  <g filter="url(#soft-shadow)">
+    <path d="M31.9999 16.5L43.9999 21.1667V31.3404C43.9999 39.6251 37.9167 45.0789 31.9999 47.5C26.0831 45.0789 19.9999 39.6251 19.9999 31.3404V21.1667L31.9999 16.5Z" fill="url(#brand-core)"/>
+    <path d="M31.9999 17.625L42.9999 21.8985V31.3404C42.9999 38.9565 37.4429 44.014 31.9999 46.2476C26.5569 44.014 20.9999 38.9565 20.9999 31.3404V21.8985L31.9999 17.625Z" stroke="url(#brand-stroke)" stroke-width="1.5"/>
+  </g>
+
+  <path d="M25.5 31.9583L29.9231 36.1666L38.5 27.8333" stroke="#1D4ED8" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M44.5 16.5L45.7107 19.2893L48.5 20.5L45.7107 21.7107L44.5 24.5L43.2893 21.7107L40.5 20.5L43.2893 19.2893L44.5 16.5Z" fill="#F8FBFF"/>
 </svg>

@@ -2,7 +2,7 @@ import logging
 import threading
 from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, delete as sa_delete, desc
 from app.db.session import get_db
 from app.models.resume import Resume
 from app.core.config import settings
@@ -10,9 +10,14 @@ from app.core.config import settings
 logger = logging.getLogger(__name__)
 from app.models.file_asset import FileAsset
 from app.models.candidate import Candidate
+from app.models.interview import Interview
 from app.models.ai_task import AiTask
+from app.models.user import User
 from app.schemas.resume import ResumeResponse, ResumeUploadResponse, AnalyzeRequest, AnalyzeResponse
 from app.core.exceptions import NotFoundError
+from app.core.security import get_current_user
+from app.core.permissions import get_candidate_or_403
+from app.services.audit_service import AuditService
 from app.workers.ai_tasks import normalize_position_type, process_ai_task
 import aiofiles
 import os
@@ -21,17 +26,39 @@ from app.core.config import settings
 router = APIRouter(prefix="/candidates/{candidate_id}/resumes", tags=["简历"])
 
 
+async def _refresh_candidate_status(db: AsyncSession, candidate_id: int):
+    candidate_result = await db.execute(select(Candidate).where(Candidate.id == candidate_id))
+    candidate = candidate_result.scalar_one_or_none()
+    if not candidate:
+        return
+
+    latest_interview_result = await db.execute(
+        select(Interview).where(Interview.candidate_id == candidate_id).order_by(desc(Interview.created_at)).limit(1)
+    )
+    latest_interview = latest_interview_result.scalar_one_or_none()
+    if latest_interview:
+        status_map = {"first": "interview_first", "second": "interview_second", "final": "interview_final"}
+        candidate.status = status_map.get(latest_interview.round_type, candidate.status)
+        return
+
+    latest_resume_result = await db.execute(
+        select(Resume).where(Resume.candidate_id == candidate_id).order_by(desc(Resume.created_at)).limit(1)
+    )
+    latest_resume = latest_resume_result.scalar_one_or_none()
+    if latest_resume:
+        candidate.status = "resume_screened" if latest_resume.total_score is not None else "resume_uploaded"
+    else:
+        candidate.status = "new"
+
+
 @router.post("/upload", response_model=ResumeUploadResponse, status_code=201)
 async def upload_resume(
     candidate_id: int,
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
-    # Check candidate exists
-    result = await db.execute(select(Candidate).where(Candidate.id == candidate_id))
-    candidate = result.scalar_one_or_none()
-    if not candidate:
-        raise NotFoundError("候选人未找到")
+    candidate = await get_candidate_or_403(candidate_id, current_user, db)
 
     # Save file
     upload_dir = settings.upload_dir
@@ -68,6 +95,11 @@ async def upload_resume(
 
     await db.commit()
     await db.refresh(resume)
+
+    # 审计日志
+    audit = AuditService(db)
+    await audit.resume_upload(current_user.id, resume.id, candidate_id, file.filename or "unknown")
+
     return ResumeUploadResponse(
         id=resume.id,
         candidate_id=resume.candidate_id,
@@ -78,7 +110,12 @@ async def upload_resume(
 
 
 @router.get("", response_model=list[ResumeResponse])
-async def list_resumes(candidate_id: int, db: AsyncSession = Depends(get_db)):
+async def list_resumes(
+    candidate_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await get_candidate_or_403(candidate_id, current_user, db)
     result = await db.execute(
         select(Resume).where(Resume.candidate_id == candidate_id).order_by(Resume.created_at.desc())
     )
@@ -91,14 +128,13 @@ async def analyze_resume(
     resume_id: int,
     req: AnalyzeRequest = AnalyzeRequest(),
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
+    candidate = await get_candidate_or_403(candidate_id, current_user, db)
     result = await db.execute(select(Resume).where(Resume.id == resume_id, Resume.candidate_id == candidate_id))
     resume = result.scalar_one_or_none()
     if not resume:
         raise NotFoundError("简历未找到")
-
-    candidate_result = await db.execute(select(Candidate).where(Candidate.id == candidate_id))
-    candidate = candidate_result.scalar_one()
     position_type = normalize_position_type(resume.position_type or candidate.position_type)
 
     # Create AI task
@@ -123,9 +159,67 @@ async def analyze_resume(
 
 
 @router.get("/{resume_id}", response_model=ResumeResponse)
-async def get_resume(candidate_id: int, resume_id: int, db: AsyncSession = Depends(get_db)):
+async def get_resume(
+    candidate_id: int,
+    resume_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await get_candidate_or_403(candidate_id, current_user, db)
     result = await db.execute(select(Resume).where(Resume.id == resume_id, Resume.candidate_id == candidate_id))
     resume = result.scalar_one_or_none()
     if not resume:
         raise NotFoundError("简历未找到")
     return resume
+
+
+@router.delete("/{resume_id}", status_code=204)
+async def delete_resume(
+    candidate_id: int,
+    resume_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await get_candidate_or_403(candidate_id, current_user, db)
+    result = await db.execute(select(Resume).where(Resume.id == resume_id, Resume.candidate_id == candidate_id))
+    resume = result.scalar_one_or_none()
+    if not resume:
+        raise NotFoundError("简历未找到")
+
+    storage_path = ""
+    if resume.file_asset_id:
+        asset_result = await db.execute(select(FileAsset).where(FileAsset.id == resume.file_asset_id))
+        file_asset = asset_result.scalar_one_or_none()
+        if file_asset:
+            storage_path = file_asset.storage_path or ""
+
+    # 审计日志
+    audit = AuditService(db)
+    await audit.resume_delete(current_user.id, resume_id, candidate_id)
+
+    await db.execute(
+        sa_delete(AiTask).where(
+            AiTask.candidate_id == candidate_id,
+            AiTask.target_type == "resume",
+            AiTask.target_id == resume_id,
+        )
+    )
+    await db.execute(
+        sa_delete(Resume).where(
+            Resume.id == resume_id,
+            Resume.candidate_id == candidate_id,
+        )
+    )
+    await db.flush()
+
+    if resume.file_asset_id:
+        await db.execute(sa_delete(FileAsset).where(FileAsset.id == resume.file_asset_id))
+
+    await _refresh_candidate_status(db, candidate_id)
+    await db.commit()
+
+    if storage_path and os.path.exists(storage_path):
+        try:
+            os.remove(storage_path)
+        except OSError:
+            logger.warning("Failed to remove resume file: %s", storage_path)

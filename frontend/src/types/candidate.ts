@@ -13,6 +13,11 @@ export interface Candidate {
   status: string;
   classification: string;
   total_score: number | null;
+  resume_count?: number;
+  resume_report_count?: number;
+  interview_count?: number;
+  interview_report_count?: number;
+  latest_interview_round?: string;
   created_at: string;
   updated_at: string;
 }

@@ -4,9 +4,12 @@ import AppLayout from './layout';
 import LoginPage from '../pages/Login';
 import CandidateList from '../pages/CandidateList';
 import CandidateDetail from '../pages/CandidateDetail';
+import InterviewWorkbench from '../pages/InterviewWorkbench';
+import ResumeWorkbench from '../pages/ResumeWorkbench';
 import Workspace from '../pages/Workspace';
 import SkillManagement from '../pages/SkillManagement';
 import Settings from '../pages/Settings';
+import RoleGuard from '../components/RoleGuard';
 import { useAuthStore } from '../stores/authStore';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -27,14 +30,6 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-function RoleGuard({ roles, children }: { roles: string[]; children: React.ReactNode }) {
-  const user = useAuthStore((s) => s.user);
-  if (!user || !roles.includes(user.role)) {
-    return <Navigate to="/workspace" replace />;
-  }
-  return <>{children}</>;
-}
-
 export default function AppRouter() {
   return (
     <Routes>
@@ -49,6 +44,10 @@ export default function AppRouter() {
       >
         <Route index element={<Navigate to="/workspace" replace />} />
         <Route path="workspace" element={<Workspace />} />
+        <Route path="workspace/resumes" element={<Navigate to="/workspace" replace />} />
+        <Route path="workspace/interviews" element={<Navigate to="/workspace" replace />} />
+        <Route path="workspace/:candidateId/resumes" element={<ResumeWorkbench />} />
+        <Route path="workspace/:candidateId/interviews" element={<InterviewWorkbench />} />
         <Route path="candidates" element={<CandidateList />} />
         <Route path="candidates/:id" element={<CandidateDetail />} />
         <Route path="skills" element={<SkillManagement />} />

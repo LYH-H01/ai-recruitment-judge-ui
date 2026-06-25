@@ -46,6 +46,11 @@ class CandidateResponse(BaseModel):
     creator_id: Optional[int] = None
     classification: str = ""
     total_score: Optional[int] = None
+    resume_count: int = 0
+    resume_report_count: int = 0
+    interview_count: int = 0
+    interview_report_count: int = 0
+    latest_interview_round: str = ""
     created_at: datetime
     updated_at: datetime
 

@@ -1,28 +1,74 @@
-import { useState, useEffect, useCallback } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import {
-  Card, Tabs, Descriptions, Tag, Button, Spin, Typography, message,
-  Space, Timeline, Empty, Row, Col, Modal, Form, Input, Select, Divider,
+  Button,
+  Card,
+  Col,
+  Descriptions,
+  Empty,
+  Form,
+  Input,
+  Modal,
+  Row,
+  Select,
+  Space,
+  Spin,
+  Tabs,
+  Tag,
+  Timeline,
+  Typography,
+  message,
 } from 'antd';
 import {
-  ArrowLeftOutlined, EditOutlined,
-  HistoryOutlined, PaperClipOutlined,
-  UserOutlined, PhoneOutlined, MailOutlined, EnvironmentOutlined,
-  BankOutlined, AimOutlined, FileTextOutlined, ExperimentOutlined,
+  AimOutlined,
+  ArrowLeftOutlined,
+  BankOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  ExperimentOutlined,
+  EyeOutlined,
+  FileTextOutlined,
+  HistoryOutlined,
+  PaperClipOutlined,
+  UserOutlined,
 } from '@ant-design/icons';
-import { getCandidate, updateCandidate, getCandidateTimeline } from '../api/candidates';
-import { getResumes } from '../api/resumes';
-import { getInterviews } from '../api/interviews';
-import type { Candidate, TimelineEvent, CandidateUpdate } from '../types/candidate';
-import type { Resume } from '../types/resume';
-import type { Interview } from '../types/interview';
-import { POSITION_TYPES, CANDIDATE_STATUSES } from '../types/candidate';
-import { CLASSIFICATION_MAP } from '../types/resume';
+import { getCandidate, getCandidateTimeline, updateCandidate } from '../api/candidates';
+import { deleteInterview, getInterviews } from '../api/interviews';
+import { deleteResume, getResumes } from '../api/resumes';
 import MarkdownReport from '../components/MarkdownReport';
-import ScoreTable from '../components/ScoreTable';
+import { MetricCard } from '../components/ProductShell';
 import ReadablePreview from '../components/ReadablePreview';
+import ScoreTable from '../components/ScoreTable';
+import SourcePreviewModal from '../components/SourcePreviewModal';
+import type { Candidate, CandidateUpdate, TimelineEvent } from '../types/candidate';
+import { CANDIDATE_STATUSES, POSITION_TYPES } from '../types/candidate';
+import type { Interview } from '../types/interview';
+import type { Resume } from '../types/resume';
+import { CLASSIFICATION_MAP } from '../types/resume';
 
-const { Title, Text } = Typography;
+const { Text, Title } = Typography;
+
+type PreviewState =
+  | {
+      title: string;
+      subtitle?: string;
+      iframeSrc?: string;
+      textContent?: string | null;
+    }
+  | null;
+
+function resumeFileUrl(fileAssetId: number | null) {
+  return fileAssetId ? `/api/v1/files/${fileAssetId}` : '';
+}
+
+function parseScores(resultJson: string) {
+  try {
+    const data = JSON.parse(resultJson);
+    return data.scores || [];
+  } catch {
+    return [];
+  }
+}
 
 export default function CandidateDetail() {
   const { id } = useParams<{ id: string }>();
@@ -33,26 +79,29 @@ export default function CandidateDetail() {
   const [resumes, setResumes] = useState<Resume[]>([]);
   const [interviews, setInterviews] = useState<Interview[]>([]);
   const [activeTab, setActiveTab] = useState('basic');
+  const [previewState, setPreviewState] = useState<PreviewState>(null);
 
-  // Edit modal
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [editForm] = Form.useForm();
   const [updating, setUpdating] = useState(false);
 
   const fetchData = useCallback(async () => {
     if (!id) return;
+
     setLoading(true);
     try {
-      const [cand, tl, res, iv] = await Promise.all([
-        getCandidate(Number(id)),
-        getCandidateTimeline(Number(id)),
-        getResumes(Number(id)),
-        getInterviews(Number(id)),
+      const candidateId = Number(id);
+      const [candidateData, timelineData, resumeData, interviewData] = await Promise.all([
+        getCandidate(candidateId),
+        getCandidateTimeline(candidateId),
+        getResumes(candidateId),
+        getInterviews(candidateId),
       ]);
-      setCandidate(cand);
-      setTimeline(tl.events);
-      setResumes(res);
-      setInterviews(iv);
+
+      setCandidate(candidateData);
+      setTimeline(timelineData.events);
+      setResumes(resumeData);
+      setInterviews(interviewData);
     } catch {
       message.error('获取候选人信息失败');
     } finally {
@@ -61,53 +110,117 @@ export default function CandidateDetail() {
   }, [id]);
 
   useEffect(() => {
-    fetchData();
+    void fetchData();
   }, [fetchData]);
-
-  const parseScores = (resultJson: string) => {
-    try {
-      const data = JSON.parse(resultJson);
-      if (data.scores) return data.scores;
-      return [];
-    } catch {
-      return [];
-    }
-  };
 
   const handleEdit = async (values: CandidateUpdate) => {
     if (!id) return;
+
     setUpdating(true);
     try {
       await updateCandidate(Number(id), values);
       message.success('候选人信息已更新');
       setEditModalOpen(false);
-      fetchData();
+      await fetchData();
     } catch {
-      message.error('更新失败');
+      message.error('更新候选人失败');
     } finally {
       setUpdating(false);
     }
   };
 
-  const handleDelete = () => {
-    if (!id) return;
+  const handleArchiveCandidate = () => {
+    if (!id || !candidate) return;
+
     Modal.confirm({
-      title: '确认删除',
-      content: `确定要删除候选人"${candidate?.name}"吗？相关简历和面试数据也将被删除。`,
-      okText: '删除',
+      title: '确认淘汰候选人',
+      content: `确认将 ${candidate.name} 标记为已淘汰吗？相关简历和面试记录会继续保留。`,
+      okText: '确认',
       okType: 'danger',
       cancelText: '取消',
       onOk: async () => {
         try {
-          await updateCandidate(Number(id), { status: 'rejected' } as any);
-          message.success('候选人已淘汰');
-          fetchData();
+          await updateCandidate(Number(id), { status: 'rejected' } as CandidateUpdate);
+          message.success('候选人状态已更新为已淘汰');
+          await fetchData();
         } catch {
           message.error('操作失败');
         }
       },
     });
   };
+
+  const openResumePreview = (resume: Resume) => {
+    setPreviewState({
+      title: `简历原文 · #${resume.id}`,
+      subtitle: `${candidate?.name || ''} · 上传于 ${new Date(resume.created_at).toLocaleString('zh-CN')}`,
+      iframeSrc: resume.file_asset_id ? resumeFileUrl(resume.file_asset_id) : undefined,
+      textContent: !resume.file_asset_id ? resume.raw_text : undefined,
+    });
+  };
+
+  const openInterviewPreview = (interview: Interview) => {
+    setPreviewState({
+      title: `${interview.round_name} · 原始面试文本`,
+      subtitle: `${candidate?.name || ''} · ${new Date(interview.created_at).toLocaleString('zh-CN')}`,
+      textContent: interview.transcript_text,
+    });
+  };
+
+  const handleDeleteResume = (resume: Resume) => {
+    if (!id) return;
+    Modal.confirm({
+      title: '删除这份简历？',
+      content: '删除后会同时移除这份简历的原文和分析结果，适合处理上传错误。',
+      okText: '删除',
+      okType: 'danger',
+      cancelText: '取消',
+      onOk: async () => {
+        try {
+          await deleteResume(Number(id), resume.id);
+          if (previewState?.title.includes(`#${resume.id}`)) {
+            setPreviewState(null);
+          }
+          message.success('已删除简历记录');
+          await fetchData();
+        } catch {
+          message.error('删除简历失败');
+        }
+      },
+    });
+  };
+
+  const handleDeleteInterview = (interview: Interview) => {
+    if (!id) return;
+    Modal.confirm({
+      title: '删除这条面试记录？',
+      content: '删除后会同时移除原始面试文本和 AI 评估结果，适合处理录入错误。',
+      okText: '删除',
+      okType: 'danger',
+      cancelText: '取消',
+      onOk: async () => {
+        try {
+          await deleteInterview(Number(id), interview.id);
+          if (previewState?.title.includes(interview.round_name)) {
+            setPreviewState(null);
+          }
+          message.success('已删除面试记录');
+          await fetchData();
+        } catch {
+          message.error('删除面试记录失败');
+        }
+      },
+    });
+  };
+
+  const resumeReportCount = useMemo(
+    () => resumes.filter((resume) => resume.ai_report_markdown).length,
+    [resumes],
+  );
+  const interviewReportCount = useMemo(
+    () => interviews.filter((interview) => interview.ai_report_markdown).length,
+    [interviews],
+  );
 
   if (loading) {
     return (
@@ -121,7 +234,9 @@ export default function CandidateDetail() {
     return (
       <div style={{ textAlign: 'center', padding: 80 }}>
         <Empty description="未找到候选人" />
-        <Button onClick={() => navigate('/candidates')} style={{ marginTop: 16 }}>返回列表</Button>
+        <Button onClick={() => navigate('/candidates')} style={{ marginTop: 16 }}>
+          返回列表
+        </Button>
       </div>
     );
   }
@@ -131,24 +246,31 @@ export default function CandidateDetail() {
   const tabItems = [
     {
       key: 'basic',
-      label: <span><UserOutlined /> 概览</span>,
+      label: (
+        <span>
+          <UserOutlined /> 概览
+        </span>
+      ),
       children: (
         <div>
-          {/* 报告概览快捷卡片 */}
           <Row gutter={16} style={{ marginBottom: 16 }}>
             <Col span={12}>
               <Card size="small" className="soft-summary-card">
                 <Space>
                   <FileTextOutlined style={{ fontSize: 20, color: 'var(--color-primary)' }} />
                   <div>
-                    <Text type="secondary" style={{ fontSize: 12 }}>简历报告</Text>
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      简历报告
+                    </Text>
                     <br />
-                    {resumes.some(r => r.ai_report_markdown) ? (
-                      <Text style={{ fontWeight: 600, color: 'var(--color-primary)' }}>已生成 {resumes.filter(r => r.ai_report_markdown).length} 份报告</Text>
+                    {resumeReportCount > 0 ? (
+                      <Text style={{ fontWeight: 600, color: 'var(--color-primary)' }}>
+                        已生成 {resumeReportCount} 份报告
+                      </Text>
                     ) : resumes.length > 0 ? (
-                      <Text type="secondary">待 AI 分析</Text>
+                      <Text type="secondary">等待 AI 分析</Text>
                     ) : (
-                      <Text type="secondary">未上传</Text>
+                      <Text type="secondary">尚未上传</Text>
                     )}
                   </div>
                 </Space>
@@ -159,12 +281,16 @@ export default function CandidateDetail() {
                 <Space>
                   <ExperimentOutlined style={{ fontSize: 20, color: 'var(--color-primary)' }} />
                   <div>
-                    <Text type="secondary" style={{ fontSize: 12 }}>面试报告</Text>
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      面试报告
+                    </Text>
                     <br />
-                    {interviews.some(iv => iv.ai_report_markdown) ? (
-                      <Text style={{ fontWeight: 600, color: 'var(--color-primary)' }}>已生成 {interviews.filter(iv => iv.ai_report_markdown).length} 份报告</Text>
+                    {interviewReportCount > 0 ? (
+                      <Text style={{ fontWeight: 600, color: 'var(--color-primary)' }}>
+                        已生成 {interviewReportCount} 份报告
+                      </Text>
                     ) : interviews.length > 0 ? (
-                      <Text type="secondary">待 AI 评价</Text>
+                      <Text type="secondary">等待 AI 评估</Text>
                     ) : (
                       <Text type="secondary">暂无记录</Text>
                     )}
@@ -173,14 +299,31 @@ export default function CandidateDetail() {
               </Card>
             </Col>
           </Row>
+
           <Row gutter={24}>
             <Col span={16}>
               <Card size="small" style={{ marginBottom: 16 }}>
-                <Descriptions column={2} size="small" bordered
-                  styles={{ label: { fontWeight: 500, color: 'var(--color-text-secondary)', fontSize: 13, background: '#f4f8ff', width: 100 }, content: { fontSize: 13 } }}
+                <Descriptions
+                  column={2}
+                  size="small"
+                  bordered
+                  styles={{
+                    label: {
+                      width: 100,
+                      fontSize: 13,
+                      fontWeight: 500,
+                      color: 'var(--color-text-secondary)',
+                      background: '#f4f8ff',
+                    },
+                    content: {
+                      fontSize: 13,
+                    },
+                  }}
                 >
                   <Descriptions.Item label="姓名">
-                    <Text strong style={{ fontSize: 15 }}>{candidate.name}</Text>
+                    <Text strong style={{ fontSize: 15 }}>
+                      {candidate.name}
+                    </Text>
                   </Descriptions.Item>
                   <Descriptions.Item label="性别">{candidate.gender || '-'}</Descriptions.Item>
                   <Descriptions.Item label="手机号">{candidate.phone || '-'}</Descriptions.Item>
@@ -190,7 +333,7 @@ export default function CandidateDetail() {
                   <Descriptions.Item label="当前公司">{candidate.current_company || '-'}</Descriptions.Item>
                   <Descriptions.Item label="目标岗位">{candidate.target_position || '-'}</Descriptions.Item>
                   <Descriptions.Item label="岗位类型">
-                    {POSITION_TYPES.find(p => p.value === candidate.position_type)?.label || candidate.position_type || '-'}
+                    {POSITION_TYPES.find((position) => position.value === candidate.position_type)?.label || candidate.position_type || '-'}
                   </Descriptions.Item>
                   <Descriptions.Item label="来源">{candidate.source || '-'}</Descriptions.Item>
                   <Descriptions.Item label="当前状态" span={2}>
@@ -199,9 +342,16 @@ export default function CandidateDetail() {
                   <Descriptions.Item label="简历结论" span={2}>
                     {candidate.classification ? (
                       <Space>
-                        <Tag color={CLASSIFICATION_MAP[candidate.classification]?.color}>{candidate.classification}</Tag>
+                        <Tag color={CLASSIFICATION_MAP[candidate.classification]?.color}>
+                          {CLASSIFICATION_MAP[candidate.classification]?.label || candidate.classification}
+                        </Tag>
                         {candidate.total_score != null && (
-                          <Text style={{ fontWeight: 600, color: candidate.total_score >= 80 ? 'var(--color-primary)' : candidate.total_score >= 60 ? '#faad14' : '#ff4d4f' }}>
+                          <Text
+                            style={{
+                              fontWeight: 600,
+                              color: candidate.total_score >= 80 ? 'var(--color-primary)' : candidate.total_score >= 60 ? '#faad14' : '#ff4d4f',
+                            }}
+                          >
                             {candidate.total_score} 分
                           </Text>
                         )}
@@ -219,17 +369,26 @@ export default function CandidateDetail() {
                 </Descriptions>
               </Card>
             </Col>
+
             <Col span={8}>
-              <Card size="small" title="状态时间线" styles={{ body: { padding: '8px 12px', maxHeight: 340, overflow: 'auto' } }}>
+              <Card
+                size="small"
+                title="状态时间线"
+                styles={{ body: { padding: '8px 12px', maxHeight: 340, overflow: 'auto' } }}
+              >
                 {timeline.length === 0 ? (
                   <Empty description="暂无记录" image={Empty.PRESENTED_IMAGE_SIMPLE} />
                 ) : (
                   <Timeline
-                    items={timeline.map((e) => ({
+                    items={timeline.map((event) => ({
                       children: (
                         <div>
-                          <Text style={{ fontSize: 13 }}>{e.description}</Text>
-                          <div><Text type="secondary" style={{ fontSize: 11 }}>{new Date(e.created_at).toLocaleString('zh-CN')}</Text></div>
+                          <Text style={{ fontSize: 13 }}>{event.description}</Text>
+                          <div>
+                            <Text type="secondary" style={{ fontSize: 11 }}>
+                              {new Date(event.created_at).toLocaleString('zh-CN')}
+                            </Text>
+                          </div>
                         </div>
                       ),
                     }))}
@@ -243,40 +402,62 @@ export default function CandidateDetail() {
     },
     {
       key: 'resume-report',
-      label: <span><FileTextOutlined /> 简历报告</span>,
+      label: (
+        <span>
+          <FileTextOutlined /> 简历报告
+        </span>
+      ),
       children: (
         <div>
           {resumes.length === 0 ? (
-            <Card><Empty description="暂无简历数据，请前往工作台上传简历" /></Card>
+            <Card>
+              <Empty description="暂无简历数据，请前往工作台上传简历" />
+            </Card>
           ) : (
             resumes.map((resume) => {
               const scores = parseScores(resume.ai_result_json);
+
               return (
                 <Card
                   key={resume.id}
                   size="small"
                   style={{ marginBottom: 16 }}
-                  title={
-                    <Space>
+                  title={(
+                    <Space wrap>
                       <FileTextOutlined />
                       <span>简历 #{resume.id}</span>
                       {resume.classification && (
                         <Tag color={CLASSIFICATION_MAP[resume.classification]?.color}>
-                          {resume.classification}
+                          {CLASSIFICATION_MAP[resume.classification]?.label || resume.classification}
                         </Tag>
                       )}
                       {resume.total_score != null && (
-                        <Text style={{ fontWeight: 700, color: resume.total_score >= 80 ? 'var(--color-primary)' : resume.total_score >= 60 ? '#faad14' : '#ff4d4f' }}>
-                          {resume.total_score}分
+                        <Text
+                          style={{
+                            fontWeight: 700,
+                            color: resume.total_score >= 80 ? 'var(--color-primary)' : resume.total_score >= 60 ? '#faad14' : '#ff4d4f',
+                          }}
+                        >
+                          {resume.total_score} 分
                         </Text>
                       )}
                     </Space>
-                  }
+                  )}
+                  extra={(
+                    <Space>
+                      <Button icon={<EyeOutlined />} onClick={() => openResumePreview(resume)}>
+                        查看原简历
+                      </Button>
+                      <Button danger icon={<DeleteOutlined />} onClick={() => handleDeleteResume(resume)}>
+                        删除
+                      </Button>
+                    </Space>
+                  )}
                 >
                   {resume.ai_report_markdown ? (
                     <Row gutter={[16, 16]} className="report-split-row">
                       <Col xs={24} xl={scores.length > 0 ? 16 : 24}>
-                        <MarkdownReport content={resume.ai_report_markdown} title="AI分析报告" />
+                        <MarkdownReport content={resume.ai_report_markdown} title="AI 简历分析报告" />
                       </Col>
                       {scores.length > 0 && (
                         <Col xs={24} xl={8} className="insight-rail">
@@ -286,9 +467,9 @@ export default function CandidateDetail() {
                     </Row>
                   ) : (
                     <ReadablePreview
-                      title="简历文本预览（尚未进行 AI 分析）"
+                      title="简历文本预览"
                       content={resume.raw_text}
-                      emptyText="暂无文本内容"
+                      emptyText="暂无可展示的简历文本"
                     />
                   )}
                 </Card>
@@ -300,47 +481,69 @@ export default function CandidateDetail() {
     },
     {
       key: 'interview-report',
-      label: <span><ExperimentOutlined /> 面试报告</span>,
+      label: (
+        <span>
+          <ExperimentOutlined /> 面试报告
+        </span>
+      ),
       children: (
         <div>
           {interviews.length === 0 ? (
-            <Card><Empty description="暂无面试数据，请前往工作台新增面试" /></Card>
+            <Card>
+              <Empty description="暂无面试记录，请前往工作台新增面试文本" />
+            </Card>
           ) : (
-            interviews.map((iv) => {
-              const scores = parseScores(iv.ai_result_json);
+            interviews.map((interview) => {
+              const scores = parseScores(interview.ai_result_json);
+
               return (
                 <Card
-                  key={iv.id}
+                  key={interview.id}
                   size="small"
                   style={{ marginBottom: 16 }}
-                  title={
-                    <Space>
-                      <span style={{ fontWeight: 600 }}>{iv.round_name}</span>
-                      <Tag>{iv.round_type}</Tag>
-                      {iv.interviewer && <Text type="secondary">面试官: {iv.interviewer}</Text>}
-                      {iv.total_score != null && (
-                        <Text style={{ fontWeight: 700, color: iv.total_score >= 80 ? 'var(--color-primary)' : '#faad14' }}>
-                          {iv.total_score}分
+                  title={(
+                    <Space wrap>
+                      <span style={{ fontWeight: 600 }}>{interview.round_name}</span>
+                      <Tag>{interview.round_type}</Tag>
+                      {interview.interviewer && <Text type="secondary">面试官 · {interview.interviewer}</Text>}
+                      {interview.total_score != null && (
+                        <Text
+                          style={{
+                            fontWeight: 700,
+                            color: interview.total_score >= 80 ? 'var(--color-primary)' : interview.total_score >= 60 ? '#faad14' : '#ff4d4f',
+                          }}
+                        >
+                          {interview.total_score} 分
                         </Text>
                       )}
                     </Space>
-                  }
+                  )}
+                  extra={(
+                    <Space>
+                      <Button icon={<EyeOutlined />} onClick={() => openInterviewPreview(interview)}>
+                        查看原文本
+                      </Button>
+                      <Button danger icon={<DeleteOutlined />} onClick={() => handleDeleteInterview(interview)}>
+                        删除
+                      </Button>
+                    </Space>
+                  )}
                 >
-                  {iv.ai_report_markdown ? (
+                  {interview.ai_report_markdown ? (
                     <Row gutter={[16, 16]} className="report-split-row">
                       <Col xs={24} xl={scores.length > 0 ? 16 : 24}>
-                        <MarkdownReport content={iv.ai_report_markdown} title={`${iv.round_name}AI评价报告`} />
+                        <MarkdownReport content={interview.ai_report_markdown} title={`${interview.round_name} AI 评估报告`} />
                       </Col>
                       {scores.length > 0 && (
                         <Col xs={24} xl={8} className="insight-rail">
-                          <ScoreTable scores={scores} totalScore={iv.total_score} title="面试评分" />
+                          <ScoreTable scores={scores} totalScore={interview.total_score} title="面试评分" />
                         </Col>
                       )}
                     </Row>
                   ) : (
                     <ReadablePreview
-                      title="面试文本（尚未进行 AI 评价）"
-                      content={iv.transcript_text}
+                      title="面试文本预览"
+                      content={interview.transcript_text}
                       emptyText="暂无面试文本"
                     />
                   )}
@@ -353,16 +556,24 @@ export default function CandidateDetail() {
     },
     {
       key: 'revisions',
-      label: <span><HistoryOutlined /> 修正记录</span>,
+      label: (
+        <span>
+          <HistoryOutlined /> 修正记录
+        </span>
+      ),
       children: (
         <Card>
-          <Empty description="修正功能将在后续版本中提供" />
+          <Empty description="修正记录模块将在后续版本开放" />
         </Card>
       ),
     },
     {
       key: 'attachments',
-      label: <span><PaperClipOutlined /> 附件</span>,
+      label: (
+        <span>
+          <PaperClipOutlined /> 附件
+        </span>
+      ),
       children: (
         <Card>
           <Empty description="暂无附件" />
@@ -382,58 +593,82 @@ export default function CandidateDetail() {
         >
           返回列表
         </Button>
+
         <div className="candidate-hero__main">
-          <Title level={4} style={{ margin: 0 }}>{candidate.name}</Title>
+          <div className="candidate-hero__avatar">
+            <UserOutlined />
+          </div>
+          <Title level={4} style={{ margin: 0 }}>
+            {candidate.name}
+          </Title>
           <Tag color={statusConfig?.color}>{statusConfig?.label || candidate.status}</Tag>
+
           {candidate.current_company && (
             <Text type="secondary">
               <BankOutlined style={{ marginRight: 4 }} />
               {candidate.current_company}
             </Text>
           )}
+
           {candidate.target_position && (
             <Text type="secondary">
               <AimOutlined style={{ marginRight: 4 }} />
               {candidate.target_position}
             </Text>
           )}
+
           <div className="candidate-hero__score">
-            <Text type="secondary" style={{ fontSize: 12, display: 'block' }}>综合评分</Text>
-            <Text style={{
-              fontSize: 34,
-              lineHeight: 1.15,
-              fontWeight: 800,
-              color: 'var(--color-primary)',
-            }}>
+            <Text type="secondary" style={{ fontSize: 12, display: 'block' }}>
+              综合评分
+            </Text>
+            <Text
+              style={{
+                fontSize: 34,
+                lineHeight: 1.15,
+                fontWeight: 800,
+                color: 'var(--color-primary)',
+              }}
+            >
               {candidate.total_score ?? '-'}
             </Text>
           </div>
-          <div>
-            <Space>
-              <Button
-                icon={<EditOutlined />}
-                onClick={() => {
-                  editForm.setFieldsValue(candidate);
-                  setEditModalOpen(true);
-                }}
-              >
-                编辑
-              </Button>
-            </Space>
-          </div>
+
+          <Space>
+            <Button
+              icon={<EditOutlined />}
+              onClick={() => {
+                editForm.setFieldsValue(candidate);
+                setEditModalOpen(true);
+              }}
+            >
+              编辑
+            </Button>
+            <Button danger onClick={handleArchiveCandidate}>
+              标记淘汰
+            </Button>
+          </Space>
         </div>
       </div>
 
-      <Card className="fade-in candidate-shell" styles={{ body: { padding: 0 } }}>
-        <Tabs
-          activeKey={activeTab}
-          onChange={setActiveTab}
-          items={tabItems}
-          style={{ padding: '0 16px' }}
+      <div className="metric-grid candidate-detail-metrics">
+        <MetricCard label="简历报告" value={resumeReportCount} hint={`${resumes.length} 份简历材料`} />
+        <MetricCard label="面试报告" value={interviewReportCount} hint={`${interviews.length} 轮面试记录`} />
+        <MetricCard
+          label="候选状态"
+          value={<span style={{ fontSize: 22 }}>{statusConfig?.label || candidate.status}</span>}
+          hint="当前招聘流程节点"
         />
+        <MetricCard
+          label="目标岗位"
+          value={<span style={{ fontSize: 22 }}>{candidate.target_position || '-'}</span>}
+          hint={candidate.current_company || '候选人档案'}
+        />
+      </div>
+
+      <Card className="fade-in candidate-shell" styles={{ body: { padding: 0 } }}>
+        <Tabs activeKey={activeTab} onChange={setActiveTab} items={tabItems} style={{ padding: '0 16px' }} />
       </Card>
 
-      {/* Edit Modal */}
       <Modal
         title="编辑候选人信息"
         open={editModalOpen}
@@ -442,12 +677,7 @@ export default function CandidateDetail() {
         width={520}
         destroyOnHidden
       >
-        <Form
-          form={editForm}
-          layout="vertical"
-          onFinish={handleEdit}
-          style={{ marginTop: 16 }}
-        >
+        <Form form={editForm} layout="vertical" onFinish={handleEdit} style={{ marginTop: 16 }}>
           <Row gutter={16}>
             <Col span={12}>
               <Form.Item name="name" label="姓名" rules={[{ required: true, message: '请输入姓名' }]}>
@@ -465,7 +695,7 @@ export default function CandidateDetail() {
               <Form.Item name="position_type" label="岗位类型">
                 <Select
                   placeholder="选择岗位类型"
-                  options={POSITION_TYPES.map(p => ({ label: p.label, value: p.value }))}
+                  options={POSITION_TYPES.map((position) => ({ label: position.label, value: position.value }))}
                 />
               </Form.Item>
             </Col>
@@ -478,10 +708,13 @@ export default function CandidateDetail() {
           <Row gutter={16}>
             <Col span={8}>
               <Form.Item name="gender" label="性别">
-                <Select placeholder="性别" options={[
-                  { label: '男', value: '男' },
-                  { label: '女', value: '女' },
-                ]} />
+                <Select
+                  placeholder="性别"
+                  options={[
+                    { label: '男', value: '男' },
+                    { label: '女', value: '女' },
+                  ]}
+                />
               </Form.Item>
             </Col>
             <Col span={8}>
@@ -510,24 +743,40 @@ export default function CandidateDetail() {
           <Row gutter={16}>
             <Col span={12}>
               <Form.Item name="source" label="来源">
-                <Input placeholder="招聘网站/内推等" />
+                <Input placeholder="招聘网站 / 内推 / 校招" />
               </Form.Item>
             </Col>
             <Col span={12}>
               <Form.Item name="status" label="状态">
                 <Select
                   placeholder="选择状态"
-                  options={Object.entries(CANDIDATE_STATUSES).map(([k, v]) => ({ label: v.label, value: k }))}
+                  options={Object.entries(CANDIDATE_STATUSES).map(([value, config]) => ({
+                    label: config.label,
+                    value,
+                  }))}
                 />
               </Form.Item>
             </Col>
           </Row>
           <Form.Item style={{ marginBottom: 0, textAlign: 'right' }}>
-            <Button style={{ marginRight: 8 }} onClick={() => setEditModalOpen(false)}>取消</Button>
-            <Button type="primary" htmlType="submit" loading={updating}>保存修改</Button>
+            <Button style={{ marginRight: 8 }} onClick={() => setEditModalOpen(false)}>
+              取消
+            </Button>
+            <Button type="primary" htmlType="submit" loading={updating}>
+              保存修改
+            </Button>
           </Form.Item>
         </Form>
       </Modal>
+
+      <SourcePreviewModal
+        open={Boolean(previewState)}
+        title={previewState?.title || '原文预览'}
+        subtitle={previewState?.subtitle}
+        iframeSrc={previewState?.iframeSrc}
+        textContent={previewState?.textContent}
+        onClose={() => setPreviewState(null)}
+      />
     </div>
   );
 }

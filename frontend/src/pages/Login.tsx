@@ -1,8 +1,15 @@
 import { useState } from 'react';
 import { useNavigate, Navigate } from 'react-router-dom';
 import { Form, Input, Button, Card, Typography, Space, App } from 'antd';
-import { UserOutlined, LockOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
+import {
+  UserOutlined,
+  LockOutlined,
+  FileSearchOutlined,
+  ExperimentOutlined,
+  BarChartOutlined,
+} from '@ant-design/icons';
 import { useAuthStore } from '../stores/authStore';
+import BrandMark from '../components/BrandMark';
 
 const { Title, Text } = Typography;
 
@@ -31,67 +38,53 @@ export default function LoginPage() {
   };
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: 'linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%)',
-        position: 'relative',
-        overflow: 'hidden',
-      }}
-    >
-      {/* Decorative elements */}
-      <div style={{
-        position: 'absolute',
-        top: '-20%',
-        right: '-10%',
-        width: 500,
-        height: 500,
-        borderRadius: '50%',
-        background: 'radial-gradient(circle, rgba(240,180,41,0.08) 0%, transparent 70%)',
-        pointerEvents: 'none',
-      }} />
-      <div style={{
-        position: 'absolute',
-        bottom: '-30%',
-        left: '-15%',
-        width: 600,
-        height: 600,
-        borderRadius: '50%',
-        background: 'radial-gradient(circle, rgba(240,180,41,0.05) 0%, transparent 70%)',
-        pointerEvents: 'none',
-      }} />
+    <div className="login-shell">
+      <section className="login-panel">
+        <div className="login-panel__brand">
+          <BrandMark size="lg" />
+          <div>
+            <Title level={3} style={{ margin: 0 }}>AI审美官</Title>
+            <Text type="secondary">候选人评估与档案工作台</Text>
+          </div>
+        </div>
+
+        <div className="login-panel__copy">
+          <Text className="product-eyebrow">Recruitment Intelligence</Text>
+          <Title level={1}>让简历、面试和 AI 报告在同一套视图里清晰流动</Title>
+          <Text>
+            面向 HR 和团队负责人，集中管理候选人材料、结构化评分和评估报告。
+          </Text>
+        </div>
+
+        <div className="login-feature-grid">
+          <div className="login-feature">
+            <FileSearchOutlined />
+            <span>简历筛选</span>
+          </div>
+          <div className="login-feature">
+            <ExperimentOutlined />
+            <span>面试评价</span>
+          </div>
+          <div className="login-feature">
+            <BarChartOutlined />
+            <span>评分洞察</span>
+          </div>
+        </div>
+      </section>
 
       <Card
+        className="login-card"
         style={{
           width: 400,
-          borderRadius: 16,
-          boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
-          background: 'rgba(255,255,255,0.97)',
-          backdropFilter: 'blur(20px)',
-          border: '1px solid rgba(255,255,255,0.2)',
-          position: 'relative',
-          zIndex: 1,
         }}
         styles={{ body: { padding: '40px 36px 32px' } }}
       >
         <div style={{ textAlign: 'center', marginBottom: 32 }}>
-          <div style={{
-            width: 64,
-            height: 64,
-            borderRadius: 16,
-            background: 'linear-gradient(135deg, #1a1a2e, #0f3460)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            margin: '0 auto 16px',
-          }}>
-            <SafetyCertificateOutlined style={{ fontSize: 30, color: '#f0b429' }} />
+          <div className="login-card__icon">
+            <BrandMark size="md" />
           </div>
-          <Title level={3} style={{ margin: 0, fontWeight: 700 }}>AI审美官</Title>
-          <Text type="secondary" style={{ fontSize: 13 }}>候选人档案管理系统</Text>
+          <Title level={3} style={{ margin: 0, fontWeight: 760 }}>欢迎回来</Title>
+          <Text type="secondary" style={{ fontSize: 13 }}>登录后进入候选人评估工作台</Text>
         </div>
 
         <Form
@@ -130,7 +123,6 @@ export default function LoginPage() {
                 borderRadius: 8,
                 fontSize: 15,
                 fontWeight: 600,
-                background: 'linear-gradient(135deg, #1a1a2e, #0f3460)',
                 border: 'none',
               }}
             >

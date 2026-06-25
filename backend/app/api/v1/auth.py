@@ -9,6 +9,7 @@ from app.core.security import (
     verify_password, create_access_token, get_password_hash,
     get_current_user, require_role, DEPARTMENT_POSITION_MAP,
 )
+from app.services.audit_service import AuditService
 from sqlalchemy import select
 
 router = APIRouter(prefix="/auth", tags=["认证"])
@@ -76,6 +77,11 @@ async def login(req: LoginRequest, db: AsyncSession = Depends(get_db)):
         "username": user.username,
         "department": user.department,
     })
+
+    # 审计日志：记录登录
+    audit = AuditService(db)
+    await audit.user_login(user.id, user.username)
+
     return TokenResponse(access_token=token)
 
 
@@ -146,6 +152,14 @@ async def create_user(
     db.add(user)
     await db.commit()
     await db.refresh(user)
+
+    # 审计日志：记录创建用户
+    audit = AuditService(db)
+    await audit.user_create(
+        current_user.id, user.id,
+        {"username": user.username, "role": user.role, "department": user.department},
+    )
+
     return user
 
 
@@ -184,9 +198,19 @@ async def update_user(
         raise HTTPException(status_code=404, detail="用户不存在")
 
     update_data = req.model_dump(exclude_unset=True)
+    before = {"is_active": user.is_active, "display_name": user.display_name}
     for key, value in update_data.items():
         setattr(user, key, value)
 
     await db.commit()
     await db.refresh(user)
+
+    # 审计日志：记录用户更新
+    audit = AuditService(db)
+    await audit.user_update(
+        current_user.id, user.id,
+        before,
+        {"is_active": user.is_active, "display_name": user.display_name},
+    )
+
     return user
